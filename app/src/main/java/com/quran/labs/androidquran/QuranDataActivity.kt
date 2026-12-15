@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.ActivityCompat.OnRequestPermissionsResultCallback
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.withResumed
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.work.WorkManager
 import com.quran.common.upgrade.PreferencesUpgrade
@@ -40,11 +41,14 @@ import com.quran.labs.androidquran.util.QuranScreenInfo
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.labs.androidquran.widget.ShowJumpFragmentActivity
 import com.quran.labs.androidquran.worker.WorkerConstants
+import com.quran.mobile.feature.sync.QuranSyncManager
 import dev.zacsweers.metro.Inject
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -82,6 +86,9 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
   @Inject
   lateinit var preferencesUpgrade: PreferencesUpgrade
 
+  @Inject
+  lateinit var quranSyncManager: QuranSyncManager
+
   private lateinit var quranSettings: QuranSettings
 
   private var errorDialog: AlertDialog? = null
@@ -93,6 +100,7 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
   private var disposable: Disposable? = null
   private var lastForceValue: Boolean = false
   private var didCheckPermissions: Boolean = false
+  private var launchJob: Job? = null
 
   private val scope = MainScope()
 
@@ -102,7 +110,7 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
     quranApp.applicationComponent.inject(this)
     quranSettings = QuranSettings.getInstance(this)
     if (quranSettings.isFreshInstall) {
-      AnnouncementActivity.markSeen(quranSettings)
+      AnnouncementActivity.skipForFreshInstall(quranSettings)
     }
     quranSettings.upgradePreferences(preferencesUpgrade)
   }
@@ -495,23 +503,30 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
   }
 
   private fun runListView() {
-    if (!isFinishing && !isDestroyed) {
+    if (!isFinishing && !isDestroyed && launchJob == null) {
+      quranDataPresenter.onReaderReady()
       val action = intent?.action
       if (action == ACTION_OPEN_PAGE) {
         jumpToRequestedPage(intent)
+        finish()
       } else if (action == ACTION_OPEN_COLLECTION) {
         openRequestedCollection(intent)
+        finish()
       } else {
         val isNormalLaunch = action == null || action == Intent.ACTION_MAIN
         val destination = targetIntent()
-        val nextIntent = if (isNormalLaunch && AnnouncementActivity.shouldShow(quranSettings)) {
-          AnnouncementActivity.createIntent(this, destination)
-        } else {
-          destination
+        launchJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+          val announcement = if (isNormalLaunch && quranDataPresenter.awaitBookmarkMigration()) {
+            AnnouncementActivity.next(quranSettings, quranSyncManager)
+          } else null
+          // another launch (a widget, say) may have opened on top while this waited
+          lifecycle.withResumed {
+            AnnouncementActivity.launchIntent(this@QuranDataActivity, quranSettings, destination, announcement)
+              ?.let { startActivity(it) }
+            finish()
+          }
         }
-        startActivity(nextIntent)
       }
-      finish()
     }
   }
 

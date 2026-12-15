@@ -10,15 +10,17 @@ import com.quran.labs.androidquran.base.TestApplication
 import com.quran.labs.androidquran.widget.BookmarksWidgetListProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
+@Ignore("Shemerly page provider is not bundled in Muroja's Madani flavor")
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.INSTRUMENTATION_TEST)
-@Config(application = TestApplication::class, sdk = [33], qualifiers = "en")
+@Config(application = TestApplication::class, sdk = [33], qualifiers = "en", shadows = [LegacyFileStat::class])
 class BookmarkMushafSwitchTest {
   @Test
   fun `ayah bookmark moves from Madani to Shemerly without a collection edit`() = runTest {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService.RemoteViewsFactory
 import androidx.core.content.ContextCompat
@@ -19,6 +20,7 @@ import com.quran.labs.androidquran.ui.helpers.QuranRowFactory
 import com.quran.mobile.collection.AyahCollectionDao
 import com.quran.mobile.collection.model.AyahCollection
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -27,7 +29,8 @@ import kotlinx.coroutines.runBlocking
  */
 class BookmarksWidgetListProvider(private val context: Context) : RemoteViewsFactory {
 
-  private var widgetItems: List<WidgetItem> = emptyList()
+  private class Data(val items: List<WidgetItem>, val pending: Boolean)
+  private var data: Data? = null
 
   @Inject
   lateinit var quranRowFactoryProvider: () -> QuranRowFactory
@@ -43,40 +46,51 @@ class BookmarksWidgetListProvider(private val context: Context) : RemoteViewsFac
 
   init {
     (context.applicationContext as QuranApplication).applicationComponent.inject(this)
-    populateListItem()
   }
 
-  private fun populateListItem() {
-    val appContext = context.applicationContext
-    val (collections, bookmarksList) = runBlocking {
-      legacyBookmarksMigrator.migrateIfNeeded()
-      val cols = collectionDao.collections().filter { it.entryCount > 0 }
-      val bms = bookmarksDao.bookmarks(BookmarkSortOrder.SORT_LOCATION)
-      cols to bms
-    }
-    val quranRowFactory = quranRowFactoryProvider()
-    val items = ArrayList<WidgetItem>(collections.size + bookmarksList.size)
-    collections.forEach { items.add(WidgetItem.CollectionItem(it)) }
-    bookmarksList.forEach { items.add(WidgetItem.BookmarkItem(quranRowFactory.fromBookmark(appContext, it))) }
-    widgetItems = items
+  // A new factory can be queried without onDataSetChanged. Defer the first load until
+  // a collection callback, away from service creation on the main thread.
+  @Synchronized
+  private fun load(refresh: Boolean = false): Data {
+    if (!refresh) data?.let { return it }
+    return runBlocking(Dispatchers.IO) {
+      val appContext = context.applicationContext
+      val pending = !legacyBookmarksMigrator.migrateIfNeeded()
+      val collections = collectionDao.collections().filter { it.entryCount > 0 }
+      val bookmarksList = bookmarksDao.bookmarks(BookmarkSortOrder.SORT_LOCATION)
+      val factory = quranRowFactoryProvider()
+      val items = ArrayList<WidgetItem>(collections.size + bookmarksList.size)
+      collections.forEach { items.add(WidgetItem.CollectionItem(it)) }
+      bookmarksList.forEach { items.add(WidgetItem.BookmarkItem(factory.fromBookmark(appContext, it))) }
+      Data(items, pending)
+    }.also { data = it }
   }
 
   override fun onCreate() = Unit
   override fun onDestroy() = Unit
 
   override fun onDataSetChanged() {
-    populateListItem()
+    load(refresh = true)
   }
 
-  override fun getCount() = widgetItems.size
+  override fun getCount() = load().run { items.size + if (pending) 1 else 0 }
 
   override fun getItemId(position: Int) = position.toLong()
 
   override fun hasStableIds() = false
 
   override fun getViewAt(position: Int): RemoteViews {
+    val snapshot = load()
+    val item = snapshot.items.getOrNull(if (snapshot.pending) position - 1 else position)
+    if (item == null) {
+      // A host can still request an old position just after recovery removed the reminder.
+      return RemoteViews(context.packageName, R.layout.bookmark_migration_pending).apply {
+        setTextColor(R.id.migration_pending, Color.WHITE)
+        if (!snapshot.pending || position != 0) setViewVisibility(R.id.migration_pending, View.GONE)
+      }
+    }
     val remoteView = RemoteViews(context.packageName, R.layout.bookmarks_widget_list_row)
-    when (val item = widgetItems[position]) {
+    when (item) {
       is WidgetItem.CollectionItem -> {
         val collection = item.collection
         remoteView.setTextViewText(R.id.sura_title, collection.name)
@@ -127,7 +141,7 @@ class BookmarksWidgetListProvider(private val context: Context) : RemoteViewsFac
 
   override fun getLoadingView() = null
 
-  override fun getViewTypeCount() = 1
+  override fun getViewTypeCount() = 2
 
   private sealed interface WidgetItem {
     data class CollectionItem(val collection: AyahCollection) : WidgetItem
