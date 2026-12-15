@@ -1,6 +1,5 @@
 package com.quran.labs.androidquran.ui.collection
 
-import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -20,10 +19,10 @@ import com.quran.data.model.SuraAyah
 import com.quran.data.source.PageContentType
 import com.quran.data.source.PageProvider
 import com.quran.labs.androidquran.data.AyahInfoDatabaseHandler
+import com.quran.labs.androidquran.data.HafizCoverStyle
 import com.quran.labs.androidquran.util.QuranFileUtils
 import com.quran.labs.androidquran.util.QuranScreenInfo
 import com.quran.labs.androidquran.view.NightModeColorMatrix
-import com.quran.page.common.data.AyahBounds
 import com.quran.page.common.data.AyahMarkerLocation
 import java.io.File
 import java.text.NumberFormat
@@ -44,6 +43,10 @@ import timber.log.Timber
  * opacity while surrounding context on partial first/last lines is softly dimmed ("Ghost Context")
  * so every line stays balanced with zero floating mid-line gaps or hard clipped edges.
  *
+ * When [HifzMaskOptions] is supplied, hidden ayahs are masked directly on the Mushaf snippet
+ * matching the reader's Hifz page style (Blank, Subtle Tint, or Blur), with optional first-word
+ * peek and preserved ayah number markers.
+ *
  * Returns `null` if the Mushaf's ayah coordinate database or page/line PNGs are not downloaded yet
  * so callers can fall back cleanly to Uthmani text rendering.
  */
@@ -53,9 +56,24 @@ class MushafAyahSnippetLoader(
   private val quranScreenInfo: QuranScreenInfo
 ) {
 
-  private val cache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(CACHE_SIZE_BYTES) {
-    override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
-  }
+  data class HifzMaskOptions(
+    val hiddenAyahs: Set<SuraAyah>,
+    val showFirstWord: Boolean = false,
+    val coverStyle: HafizCoverStyle = HafizCoverStyle.SUBTLE_TINT,
+    val showAyahNumbers: Boolean = true
+  )
+
+  data class RenderedSnippet(
+    val bitmap: Bitmap,
+    /** Normalized `[0f..1f]` bounds per ayah in bitmap space for tap-to-reveal hit testing. */
+    val ayahRects: Map<SuraAyah, List<RectF>>
+  )
+
+  private val cache: LruCache<String, RenderedSnippet> =
+    object : LruCache<String, RenderedSnippet>(CACHE_SIZE_BYTES) {
+      override fun sizeOf(key: String, value: RenderedSnippet): Int =
+        value.bitmap.allocationByteCount
+    }
 
   private val arabicFormatter: NumberFormat = NumberFormat.getIntegerInstance(Locale("ar", "EG"))
   private var lineDbPath: String? = null
@@ -77,10 +95,21 @@ class MushafAyahSnippetLoader(
     page: Int,
     ayahs: List<SuraAyah>,
     isNightMode: Boolean,
-    highlightedAyah: SuraAyah? = null
+    highlightedAyah: SuraAyah? = null,
+    hifzMask: HifzMaskOptions? = null
   ): Bitmap? {
-    val key = cacheKey(page, ayahs, isNightMode, highlightedAyah)
-    return cache.get(key)?.takeIf { !it.isRecycled }
+    return getCachedRendered(page, ayahs, isNightMode, highlightedAyah, hifzMask)?.bitmap
+  }
+
+  fun getCachedRendered(
+    page: Int,
+    ayahs: List<SuraAyah>,
+    isNightMode: Boolean,
+    highlightedAyah: SuraAyah? = null,
+    hifzMask: HifzMaskOptions? = null
+  ): RenderedSnippet? {
+    val key = cacheKey(page, ayahs, isNightMode, highlightedAyah, hifzMask)
+    return cache.get(key)?.takeIf { !it.bitmap.isRecycled }
   }
 
   suspend fun loadSnippet(
@@ -88,11 +117,23 @@ class MushafAyahSnippetLoader(
     ayahs: List<SuraAyah>,
     isNightMode: Boolean,
     @ColorInt inkColor: Int,
-    highlightedAyah: SuraAyah? = null
+    highlightedAyah: SuraAyah? = null,
+    hifzMask: HifzMaskOptions? = null
   ): Bitmap? {
+    return loadRenderedSnippet(page, ayahs, isNightMode, inkColor, highlightedAyah, hifzMask)?.bitmap
+  }
+
+  suspend fun loadRenderedSnippet(
+    page: Int,
+    ayahs: List<SuraAyah>,
+    isNightMode: Boolean,
+    @ColorInt inkColor: Int,
+    highlightedAyah: SuraAyah? = null,
+    hifzMask: HifzMaskOptions? = null
+  ): RenderedSnippet? {
     if (ayahs.isEmpty()) return null
-    val key = cacheKey(page, ayahs, isNightMode, highlightedAyah)
-    cache.get(key)?.takeIf { !it.isRecycled }?.let { return it }
+    val key = cacheKey(page, ayahs, isNightMode, highlightedAyah, hifzMask)
+    cache.get(key)?.takeIf { !it.bitmap.isRecycled }?.let { return it }
 
     val rendered = withContext(Dispatchers.IO) {
       try {
@@ -102,14 +143,16 @@ class MushafAyahSnippetLoader(
             ayahs = ayahs,
             isNightMode = isNightMode,
             inkColor = inkColor,
-            highlightedAyah = highlightedAyah
+            highlightedAyah = highlightedAyah,
+            hifzMask = hifzMask
           )
           PageContentType.Image -> renderImagePageSnippet(
             page = page,
             ayahs = ayahs,
             isNightMode = isNightMode,
             inkColor = inkColor,
-            highlightedAyah = highlightedAyah
+            highlightedAyah = highlightedAyah,
+            hifzMask = hifzMask
           )
         }
       } catch (e: Exception) {
@@ -127,12 +170,19 @@ class MushafAyahSnippetLoader(
     page: Int,
     ayahs: List<SuraAyah>,
     isNightMode: Boolean,
-    highlightedAyah: SuraAyah?
+    highlightedAyah: SuraAyah?,
+    hifzMask: HifzMaskOptions?
   ): String {
     val first = ayahs.first()
     val last = ayahs.last()
     val hl = highlightedAyah?.let { ":hl=${it.sura}:${it.ayah}" } ?: ""
-    return "${pageProvider.pageType()}:$page:${first.sura}:${first.ayah}-${last.sura}:${last.ayah}:${ayahs.size}:$isNightMode$hl"
+    val hifz = if (hifzMask != null && hifzMask.hiddenAyahs.isNotEmpty()) {
+      val hiddenBits = ayahs.joinToString("") { if (it in hifzMask.hiddenAyahs) "1" else "0" }
+      ":h=$hiddenBits:${hifzMask.showFirstWord}:${hifzMask.coverStyle.key}:${hifzMask.showAyahNumbers}"
+    } else {
+      ""
+    }
+    return "${pageProvider.pageType()}:$page:${first.sura}:${first.ayah}-${last.sura}:${last.ayah}:${ayahs.size}:$isNightMode$hl$hifz"
   }
 
   private fun openLineByLineDb(): SQLiteDatabase? {
@@ -167,11 +217,15 @@ class MushafAyahSnippetLoader(
     ayahs: List<SuraAyah>,
     isNightMode: Boolean,
     @ColorInt inkColor: Int,
-    highlightedAyah: SuraAyah?
-  ): Bitmap? {
+    highlightedAyah: SuraAyah?,
+    hifzMask: HifzMaskOptions?
+  ): RenderedSnippet? {
     val db = openLineByLineDb() ?: return null
     val targetSet = ayahs.toHashSet()
+    val hiddenSet = hifzMask?.hiddenAyahs.orEmpty()
     val intervalsByLine = HashMap<Int, MutableList<Interval>>()
+    val ayahIntervalsByLine = HashMap<Int, HashMap<SuraAyah, MutableList<Interval>>>()
+    val firstLineByAyah = HashMap<SuraAyah, Int>()
     val highlightIntervalsByLine = HashMap<Int, MutableList<Interval>>()
 
     db.rawQuery(
@@ -187,9 +241,18 @@ class MushafAyahSnippetLoader(
         val left = cursor.getFloat(3)
         val right = cursor.getFloat(4)
         if (right > left) {
-          intervalsByLine.getOrPut(lineId) { mutableListOf() }.add(Interval(left, right))
+          val interval = Interval(left, right)
+          intervalsByLine.getOrPut(lineId) { mutableListOf() }.add(interval)
+          ayahIntervalsByLine
+            .getOrPut(lineId) { HashMap() }
+            .getOrPut(suraAyah) { mutableListOf() }
+            .add(interval)
+          val prevFirst = firstLineByAyah[suraAyah]
+          if (prevFirst == null || lineId < prevFirst) {
+            firstLineByAyah[suraAyah] = lineId
+          }
           if (highlightedAyah != null && suraAyah == highlightedAyah) {
-            highlightIntervalsByLine.getOrPut(lineId) { mutableListOf() }.add(Interval(left, right))
+            highlightIntervalsByLine.getOrPut(lineId) { mutableListOf() }.add(interval)
           }
         }
       }
@@ -210,9 +273,9 @@ class MushafAyahSnippetLoader(
           if (lineId !in intervalsByLine) continue
           val cx = cursor.getFloat(3)
           val cy = cursor.getFloat(4)
-          val isTarget = SuraAyah(sura, ayah) in targetSet
+          val sa = SuraAyah(sura, ayah)
           markersByLine.getOrPut(lineId) { mutableListOf() }
-            .add(LineMarker(ayah = ayah, centerX = cx, centerY = cy, isTarget = isTarget))
+            .add(LineMarker(suraAyah = sa, ayah = ayah, centerX = cx, centerY = cy, isTarget = sa in targetSet))
         }
       }
     } catch (_: Exception) {
@@ -268,6 +331,14 @@ class MushafAyahSnippetLoader(
       color = if (isNightMode) HIGHLIGHT_COLOR_NIGHT else HIGHLIGHT_COLOR_DAY
       style = Paint.Style.FILL
     }
+    val hifzTintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = if (isNightMode) HIFZ_TINT_NIGHT else HIFZ_TINT_DAY
+      style = Paint.Style.FILL
+    }
+    val hifzBlurVeilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = if (isNightMode) HIFZ_BLUR_VEIL_NIGHT else HIFZ_BLUR_VEIL_DAY
+      style = Paint.Style.FILL
+    }
 
     val markerColors = resolveLineMarkerColors(pageType, isNightMode)
     val markerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -293,17 +364,36 @@ class MushafAyahSnippetLoader(
     val dstRect = Rect()
     val highlightRect = RectF()
     val highlightRadius = (lineHeight * 0.14f).coerceAtLeast(4f)
+    val coverRadius = (lineHeight * 0.12f).coerceAtLeast(4f)
+    val coverVInset = (lineHeight * 0.14f).coerceAtLeast(2f)
+    val ayahRects = HashMap<SuraAyah, MutableList<RectF>>()
 
     try {
       decodedLines.forEachIndexed { idx, (lineId, bmp) ->
         val rawIntervals = intervalsByLine[lineId].orEmpty()
-        val merged = mergeIntervals(rawIntervals, padding = 0.005f, minBound = 0f, maxBound = 1f)
-        val ghostIntervals = complementIntervals(0f, 1f, merged)
+        val mergedAllTarget = mergeIntervals(rawIntervals, padding = 0.005f, minBound = 0f, maxBound = 1f)
+        val ghostIntervals = complementIntervals(0f, 1f, mergedAllTarget)
         val topY = idx * stepY
+
+        // Record normalized per-ayah hit-test bounds for this line.
+        val perAyahOnLine = ayahIntervalsByLine[lineId].orEmpty()
+        for ((sa, segs) in perAyahOnLine) {
+          val mergedSa = mergeIntervals(segs, padding = 0.005f, minBound = 0f, maxBound = 1f)
+          for (seg in mergedSa) {
+            ayahRects.getOrPut(sa) { mutableListOf() }.add(
+              RectF(
+                seg.start,
+                topY.toFloat() / outHeight,
+                seg.end,
+                (topY + bmp.height).toFloat() / outHeight
+              )
+            )
+          }
+        }
 
         // Highlight active playback ayah behind ink so calligraphy remains razor-sharp.
         val hlRaw = highlightIntervalsByLine[lineId]
-        if (!hlRaw.isNullOrEmpty()) {
+        if (!hlRaw.isNullOrEmpty() && (highlightedAyah == null || highlightedAyah !in hiddenSet)) {
           val hlMerged = mergeIntervals(hlRaw, padding = 0.005f, minBound = 0f, maxBound = 1f)
           for (interval in hlMerged) {
             highlightRect.set(
@@ -326,20 +416,92 @@ class MushafAyahSnippetLoader(
           canvas.drawBitmap(bmp, srcRect, dstRect, ghostInkPaint)
         }
 
-        // Draw target collection ayahs at full ink opacity.
-        for (interval in merged) {
-          val srcLeft = floor(interval.start * bmp.width).toInt().coerceIn(0, bmp.width)
-          val srcRight = ceil(interval.end * bmp.width).toInt().coerceIn(srcLeft, bmp.width)
-          if (srcRight <= srcLeft) continue
-          srcRect.set(srcLeft, 0, srcRight, bmp.height)
-          dstRect.set(srcLeft, topY, srcRight.coerceAtMost(lineWidth), topY + bmp.height)
-          canvas.drawBitmap(bmp, srcRect, dstRect, inkPaint)
+        if (hifzMask == null || hiddenSet.isEmpty()) {
+          // Normal mode: draw all target collection ayahs at full ink opacity.
+          for (interval in mergedAllTarget) {
+            val srcLeft = floor(interval.start * bmp.width).toInt().coerceIn(0, bmp.width)
+            val srcRight = ceil(interval.end * bmp.width).toInt().coerceIn(srcLeft, bmp.width)
+            if (srcRight <= srcLeft) continue
+            srcRect.set(srcLeft, 0, srcRight, bmp.height)
+            dstRect.set(srcLeft, topY, srcRight.coerceAtMost(lineWidth), topY + bmp.height)
+            canvas.drawBitmap(bmp, srcRect, dstRect, inkPaint)
+          }
+        } else {
+          // Hifz mode: draw revealed ayahs & first-word peeks in full ink, mask hidden slices.
+          val visibleRaw = ArrayList<Interval>()
+          val coveredRaw = ArrayList<Interval>()
+          for ((sa, segs) in perAyahOnLine) {
+            val mergedSa = mergeIntervals(segs, padding = 0.004f, minBound = 0f, maxBound = 1f)
+            if (sa !in hiddenSet) {
+              visibleRaw.addAll(mergedSa)
+            } else {
+              val isFirstLine = firstLineByAyah[sa] == lineId
+              val combined = Interval(
+                mergedSa.minOf { it.start },
+                mergedSa.maxOf { it.end }
+              )
+              val split = splitHiddenInterval(
+                interval = combined,
+                isFirstLineOfAyah = isFirstLine,
+                isLastLineOfAyah = false,
+                showFirstWord = hifzMask.showFirstWord,
+                preserveTrailingMarker = false,
+                fullLineWidth = 1f
+              )
+              visibleRaw.addAll(split.visibleSlices)
+              split.coveredSlice?.let { coveredRaw.add(it) }
+            }
+          }
+
+          val mergedVisible = mergeIntervals(visibleRaw, padding = 0f, minBound = 0f, maxBound = 1f)
+          for (interval in mergedVisible) {
+            val srcLeft = floor(interval.start * bmp.width).toInt().coerceIn(0, bmp.width)
+            val srcRight = ceil(interval.end * bmp.width).toInt().coerceIn(srcLeft, bmp.width)
+            if (srcRight <= srcLeft) continue
+            srcRect.set(srcLeft, 0, srcRight, bmp.height)
+            dstRect.set(srcLeft, topY, srcRight.coerceAtMost(lineWidth), topY + bmp.height)
+            canvas.drawBitmap(bmp, srcRect, dstRect, inkPaint)
+          }
+
+          for (interval in coveredRaw) {
+            val srcLeft = floor(interval.start * bmp.width).toInt().coerceIn(0, bmp.width)
+            val srcRight = ceil(interval.end * bmp.width).toInt().coerceIn(srcLeft, bmp.width)
+            if (srcRight <= srcLeft) continue
+            val dstLeftF = srcLeft.toFloat()
+            val dstRightF = srcRight.coerceAtMost(lineWidth).toFloat()
+            val coverRect = RectF(
+              dstLeftF,
+              topY + coverVInset,
+              dstRightF,
+              (topY + bmp.height - coverVInset).coerceAtLeast(topY + coverVInset + 2f)
+            )
+            when (hifzMask.coverStyle) {
+              HafizCoverStyle.BLANK -> Unit
+              HafizCoverStyle.SUBTLE_TINT -> {
+                canvas.drawRoundRect(coverRect, coverRadius, coverRadius, hifzTintPaint)
+              }
+              HafizCoverStyle.BLUR -> {
+                drawBlurredRegion(
+                  canvas = canvas,
+                  source = bmp,
+                  srcRect = Rect(srcLeft, 0, srcRight, bmp.height),
+                  dstRect = Rect(srcLeft, topY, srcRight.coerceAtMost(lineWidth), topY + bmp.height),
+                  drawPaint = inkPaint
+                )
+                canvas.drawRoundRect(coverRect, coverRadius, coverRadius, hifzBlurVeilPaint)
+              }
+            }
+          }
         }
 
         val markers = markersByLine[lineId].orEmpty()
         if (markers.isNotEmpty()) {
           val markerRadius = (0.025f * lineWidth).coerceAtLeast(8f)
+          val showHiddenMarkers = hifzMask?.showAyahNumbers ?: true
           for (marker in markers) {
+            if (marker.isTarget && marker.suraAyah in hiddenSet && !showHiddenMarkers) {
+              continue
+            }
             val cx = marker.centerX * bmp.width
             val cy = topY + marker.centerY * bmp.height
             val innerPaint = if (marker.isTarget) markerInnerPaint else ghostMarkerInnerPaint
@@ -363,7 +525,7 @@ class MushafAyahSnippetLoader(
     } finally {
       decodedLines.forEach { it.second.recycle() }
     }
-    return output
+    return RenderedSnippet(bitmap = output, ayahRects = ayahRects)
   }
 
   private fun renderImagePageSnippet(
@@ -371,8 +533,9 @@ class MushafAyahSnippetLoader(
     ayahs: List<SuraAyah>,
     isNightMode: Boolean,
     @ColorInt inkColor: Int,
-    highlightedAyah: SuraAyah?
-  ): Bitmap? {
+    highlightedAyah: SuraAyah?,
+    hifzMask: HifzMaskOptions?
+  ): RenderedSnippet? {
     val widthParam = quranScreenInfo.widthParam
     val imageDir = quranFileUtils.getQuranImagesDirectory(widthParam)
     val pageFile = File(imageDir, QuranFileUtils.getPageFileName(page))
@@ -395,15 +558,27 @@ class MushafAyahSnippetLoader(
       }
     }
 
+    val hiddenSet = hifzMask?.hiddenAyahs.orEmpty()
     val lineRects = HashMap<Int, MutableList<RectF>>()
+    val ayahRectsByLine = HashMap<Int, HashMap<SuraAyah, MutableList<RectF>>>()
+    val firstLineByAyah = HashMap<SuraAyah, Int>()
+    val lastLineByAyah = HashMap<SuraAyah, Int>()
     val highlightLineRects = HashMap<Int, MutableList<RectF>>()
     for (ayah in ayahs) {
       val list = coords["${ayah.sura}:${ayah.ayah}"] ?: continue
-      val isHl = highlightedAyah != null && ayah == highlightedAyah
+      val isHl = highlightedAyah != null && ayah == highlightedAyah && ayah !in hiddenSet
       for (b in list) {
         if (b.bounds.width() > 0f && b.bounds.height() > 0f) {
           val copy = RectF(b.bounds)
           lineRects.getOrPut(b.line) { mutableListOf() }.add(copy)
+          ayahRectsByLine
+            .getOrPut(b.line) { HashMap() }
+            .getOrPut(ayah) { mutableListOf() }
+            .add(copy)
+          val prevFirst = firstLineByAyah[ayah]
+          if (prevFirst == null || b.line < prevFirst) firstLineByAyah[ayah] = b.line
+          val prevLast = lastLineByAyah[ayah]
+          if (prevLast == null || b.line > prevLast) lastLineByAyah[ayah] = b.line
           if (isHl) {
             highlightLineRects.getOrPut(b.line) { mutableListOf() }.add(copy)
           }
@@ -419,6 +594,7 @@ class MushafAyahSnippetLoader(
     } catch (_: Exception) {
       emptyList()
     }
+    val hasSeparateMarkers = pageMarkers.isNotEmpty()
 
     val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(pageFile.absolutePath, boundsOpts)
@@ -507,7 +683,6 @@ class MushafAyahSnippetLoader(
     when {
       isTajweed -> {
         if (isNightMode) {
-          // Match dark card surface (#303030 -> brightness ~48) while preserving tajweed hues.
           drawPaint.colorFilter = ColorMatrixColorFilter(NightModeColorMatrix.create(235, 48))
         }
       }
@@ -525,10 +700,19 @@ class MushafAyahSnippetLoader(
       color = if (isNightMode) HIGHLIGHT_COLOR_NIGHT else HIGHLIGHT_COLOR_DAY
       style = Paint.Style.FILL
     }
+    val hifzTintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = if (isNightMode) HIFZ_TINT_NIGHT else HIFZ_TINT_DAY
+      style = Paint.Style.FILL
+    }
+    val hifzBlurVeilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = if (isNightMode) HIFZ_BLUR_VEIL_NIGHT else HIFZ_BLUR_VEIL_DAY
+      style = Paint.Style.FILL
+    }
 
     val srcRect = Rect()
     val dstRect = Rect()
     val highlightRect = RectF()
+    val ayahRects = HashMap<SuraAyah, MutableList<RectF>>()
     var cursorY = 0
 
     try {
@@ -550,6 +734,29 @@ class MushafAyahSnippetLoader(
           )
         }.orEmpty()
         val hlRadius = (bandH * 0.14f).coerceAtLeast(4f)
+        val coverRadius = (bandH * 0.12f).coerceAtLeast(4f)
+        val coverVInset = (bandH * 0.12f).coerceAtLeast(2f)
+
+        // Record normalized per-ayah hit-test bounds for this band.
+        val perAyahOnBand = ayahRectsByLine[band.line].orEmpty()
+        for ((sa, rects) in perAyahOnBand) {
+          val mergedSa = mergeIntervals(
+            rects.map { Interval(it.left, it.right) },
+            padding = 4f,
+            minBound = colLeft.toFloat(),
+            maxBound = colRight.toFloat()
+          )
+          for (seg in mergedSa) {
+            ayahRects.getOrPut(sa) { mutableListOf() }.add(
+              RectF(
+                ((seg.start - colLeft) / outWidth).coerceIn(0f, 1f),
+                cursorY.toFloat() / totalHeight,
+                ((seg.end - colLeft) / outWidth).coerceIn(0f, 1f),
+                (cursorY + bandH).toFloat() / totalHeight
+              )
+            )
+          }
+        }
 
         // For transparent PNGs, draw highlight behind the ink.
         if (hasTransparentBg && hlIntervals.isNotEmpty()) {
@@ -576,19 +783,101 @@ class MushafAyahSnippetLoader(
           canvas.drawBitmap(regionBitmap, srcRect, dstRect, ghostDrawPaint)
         }
 
-        // Draw target collection ayahs at full opacity.
-        for (interval in band.intervals) {
-          val srcLeft = floor(interval.start).toInt().coerceIn(0, regionBitmap.width)
-          val srcRight = ceil(interval.end).toInt().coerceIn(srcLeft, regionBitmap.width)
-          if (srcRight <= srcLeft || srcBottom <= srcTop) continue
-          srcRect.set(srcLeft, srcTop, srcRight, srcBottom)
-          val dstLeft = (srcLeft - colLeft).coerceIn(0, outWidth)
-          val dstRight = (srcRight - colLeft).coerceIn(dstLeft, outWidth)
-          dstRect.set(dstLeft, cursorY, dstRight, cursorY + (srcBottom - srcTop))
-          canvas.drawBitmap(regionBitmap, srcRect, dstRect, drawPaint)
+        if (hifzMask == null || hiddenSet.isEmpty()) {
+          // Draw target collection ayahs at full opacity.
+          for (interval in band.intervals) {
+            val srcLeft = floor(interval.start).toInt().coerceIn(0, regionBitmap.width)
+            val srcRight = ceil(interval.end).toInt().coerceIn(srcLeft, regionBitmap.width)
+            if (srcRight <= srcLeft || srcBottom <= srcTop) continue
+            srcRect.set(srcLeft, srcTop, srcRight, srcBottom)
+            val dstLeft = (srcLeft - colLeft).coerceIn(0, outWidth)
+            val dstRight = (srcRight - colLeft).coerceIn(dstLeft, outWidth)
+            dstRect.set(dstLeft, cursorY, dstRight, cursorY + (srcBottom - srcTop))
+            canvas.drawBitmap(regionBitmap, srcRect, dstRect, drawPaint)
+          }
+        } else {
+          // Hifz mode: draw revealed ayahs & first-word/marker peeks, mask hidden slices.
+          val visibleRaw = ArrayList<Interval>()
+          val coveredRaw = ArrayList<Interval>()
+          for ((sa, rects) in perAyahOnBand) {
+            val mergedSa = mergeIntervals(
+              rects.map { Interval(it.left, it.right) },
+              padding = 2f,
+              minBound = colLeft.toFloat(),
+              maxBound = colRight.toFloat()
+            )
+            if (sa !in hiddenSet) {
+              visibleRaw.addAll(mergedSa)
+            } else {
+              val isFirstLine = firstLineByAyah[sa] == band.line
+              val isLastLine = lastLineByAyah[sa] == band.line
+              val combined = Interval(
+                mergedSa.minOf { it.start },
+                mergedSa.maxOf { it.end }
+              )
+              val split = splitHiddenInterval(
+                interval = combined,
+                isFirstLineOfAyah = isFirstLine,
+                isLastLineOfAyah = isLastLine,
+                showFirstWord = hifzMask.showFirstWord,
+                preserveTrailingMarker = hifzMask.showAyahNumbers && !hasSeparateMarkers,
+                fullLineWidth = outWidth.toFloat()
+              )
+              visibleRaw.addAll(split.visibleSlices)
+              split.coveredSlice?.let { coveredRaw.add(it) }
+            }
+          }
+
+          val mergedVisible = mergeIntervals(
+            visibleRaw,
+            padding = 0f,
+            minBound = colLeft.toFloat(),
+            maxBound = colRight.toFloat()
+          )
+          for (interval in mergedVisible) {
+            val srcLeft = floor(interval.start).toInt().coerceIn(0, regionBitmap.width)
+            val srcRight = ceil(interval.end).toInt().coerceIn(srcLeft, regionBitmap.width)
+            if (srcRight <= srcLeft || srcBottom <= srcTop) continue
+            srcRect.set(srcLeft, srcTop, srcRight, srcBottom)
+            val dstLeft = (srcLeft - colLeft).coerceIn(0, outWidth)
+            val dstRight = (srcRight - colLeft).coerceIn(dstLeft, outWidth)
+            dstRect.set(dstLeft, cursorY, dstRight, cursorY + (srcBottom - srcTop))
+            canvas.drawBitmap(regionBitmap, srcRect, dstRect, drawPaint)
+          }
+
+          for (interval in coveredRaw) {
+            val srcLeft = floor(interval.start).toInt().coerceIn(0, regionBitmap.width)
+            val srcRight = ceil(interval.end).toInt().coerceIn(srcLeft, regionBitmap.width)
+            if (srcRight <= srcLeft || srcBottom <= srcTop) continue
+            val dstLeft = (srcLeft - colLeft).coerceIn(0, outWidth)
+            val dstRight = (srcRight - colLeft).coerceIn(dstLeft, outWidth)
+            if (dstRight <= dstLeft) continue
+            val coverRect = RectF(
+              dstLeft.toFloat(),
+              cursorY + coverVInset,
+              dstRight.toFloat(),
+              (cursorY + bandH - coverVInset).coerceAtLeast(cursorY + coverVInset + 2f)
+            )
+            when (hifzMask.coverStyle) {
+              HafizCoverStyle.BLANK -> Unit
+              HafizCoverStyle.SUBTLE_TINT -> {
+                canvas.drawRoundRect(coverRect, coverRadius, coverRadius, hifzTintPaint)
+              }
+              HafizCoverStyle.BLUR -> {
+                drawBlurredRegion(
+                  canvas = canvas,
+                  source = regionBitmap,
+                  srcRect = Rect(srcLeft, srcTop, srcRight, srcBottom),
+                  dstRect = Rect(dstLeft, cursorY, dstRight, cursorY + (srcBottom - srcTop)),
+                  drawPaint = drawPaint
+                )
+                canvas.drawRoundRect(coverRect, coverRadius, coverRadius, hifzBlurVeilPaint)
+              }
+            }
+          }
         }
 
-        // For opaque pages (e.g. Tajweed/classic), draw translucent highlight tint over the band.
+        // For opaque pages (e.g. classic), draw translucent highlight tint over the band.
         if (!hasTransparentBg && hlIntervals.isNotEmpty()) {
           for (interval in hlIntervals) {
             highlightRect.set(
@@ -602,7 +891,7 @@ class MushafAyahSnippetLoader(
         }
 
         // Draw optional separate verse markers inside this band if present.
-        if (pageMarkers.isNotEmpty()) {
+        if (hasSeparateMarkers) {
           val markerColors = resolveLineMarkerColors(pageProvider.pageType(), isNightMode)
           val markerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = markerColors.ringColor
@@ -623,10 +912,15 @@ class MushafAyahSnippetLoader(
           val ghostRingPaint = Paint(markerRingPaint).apply { alpha = GHOST_CONTEXT_ALPHA }
           val ghostInnerPaint = Paint(markerInnerPaint).apply { alpha = GHOST_CONTEXT_ALPHA }
           val ghostTextPaint = Paint(markerTextPaint).apply { alpha = GHOST_CONTEXT_ALPHA }
+          val showHiddenMarkers = hifzMask?.showAyahNumbers ?: true
 
           for (marker in pageMarkers) {
             if (marker.y in band.top..band.bottom) {
-              val isTarget = SuraAyah(marker.sura, marker.ayah) in targetSet
+              val sa = SuraAyah(marker.sura, marker.ayah)
+              val isTarget = sa in targetSet
+              if (isTarget && sa in hiddenSet && !showHiddenMarkers) {
+                continue
+              }
               val cx = (marker.x - colLeft).toFloat()
               val cy = cursorY + (marker.y - band.top).toFloat()
               val inner = if (isTarget) markerInnerPaint else ghostInnerPaint
@@ -653,7 +947,36 @@ class MushafAyahSnippetLoader(
     } finally {
       regionBitmap.recycle()
     }
-    return output
+    return RenderedSnippet(bitmap = output, ayahRects = ayahRects)
+  }
+
+  /**
+   * Produces a soft, illegible blur of [srcRect] from [source] drawn into [dstRect] on [canvas]
+   * by downsampling and upsampling with bilinear filtering (compatible across all Android APIs).
+   */
+  private fun drawBlurredRegion(
+    canvas: Canvas,
+    source: Bitmap,
+    srcRect: Rect,
+    dstRect: Rect,
+    drawPaint: Paint
+  ) {
+    val w = srcRect.width()
+    val h = srcRect.height()
+    if (w <= 0 || h <= 0 || dstRect.width() <= 0 || dstRect.height() <= 0) return
+    val tinyW = (w / 14).coerceAtLeast(3)
+    val tinyH = (h / 14).coerceAtLeast(2)
+    val tiny = Bitmap.createBitmap(tinyW, tinyH, Bitmap.Config.ARGB_8888)
+    try {
+      val tinyCanvas = Canvas(tiny)
+      tinyCanvas.drawBitmap(source, srcRect, Rect(0, 0, tinyW, tinyH), drawPaint)
+      val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        alpha = 185
+      }
+      canvas.drawBitmap(tiny, Rect(0, 0, tinyW, tinyH), dstRect, blurPaint)
+    } finally {
+      tiny.recycle()
+    }
   }
 
   private fun isCornerTransparent(bitmap: Bitmap): Boolean {
@@ -668,6 +991,7 @@ class MushafAyahSnippetLoader(
   }
 
   private data class LineMarker(
+    val suraAyah: SuraAyah,
     val ayah: Int,
     val centerX: Float,
     val centerY: Float,
@@ -700,6 +1024,12 @@ class MushafAyahSnippetLoader(
   internal data class Interval(val start: Float, val end: Float)
 
   @VisibleForTesting
+  internal data class HiddenIntervalSplit(
+    val visibleSlices: List<Interval>,
+    val coveredSlice: Interval?
+  )
+
+  @VisibleForTesting
   internal data class ImageLineBand(
     val line: Int,
     val top: Int,
@@ -714,10 +1044,105 @@ class MushafAyahSnippetLoader(
     private const val GHOST_OPAQUE_ALPHA = 56
     private const val HIGHLIGHT_COLOR_DAY = 0x38D4AF37
     private const val HIGHLIGHT_COLOR_NIGHT = 0x45D4AF37
+    private const val HIFZ_TINT_DAY = 0x1E212529
+    private const val HIFZ_TINT_NIGHT = 0x26FFFFFF
+    private const val HIFZ_BLUR_VEIL_DAY = 0x0E212529
+    private const val HIFZ_BLUR_VEIL_NIGHT = 0x14FFFFFF
+    private const val FIRST_WORD_MAX_LINE_FRACTION = 0.20f
+    private const val FIRST_WORD_MAX_SPAN_FRACTION = 0.35f
+    private const val TRAILING_MARKER_LINE_FRACTION = 0.052f
 
     private val CACHE_SIZE_BYTES: Int = run {
       val maxMem = Runtime.getRuntime().maxMemory().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
       (maxMem / 10).coerceIn(4 * 1024 * 1024, 16 * 1024 * 1024)
+    }
+
+    /**
+     * Splits a hidden ayah's horizontal [interval] on a line into uncovered slices (optional RTL
+     * first-word peek on the right edge, optional trailing verse marker on the left edge) and the
+     * covered slice to mask.
+     */
+    @VisibleForTesting
+    internal fun splitHiddenInterval(
+      interval: Interval,
+      isFirstLineOfAyah: Boolean,
+      isLastLineOfAyah: Boolean,
+      showFirstWord: Boolean,
+      preserveTrailingMarker: Boolean,
+      fullLineWidth: Float
+    ): HiddenIntervalSplit {
+      val span = interval.end - interval.start
+      if (span <= 0f || fullLineWidth <= 0f) {
+        return HiddenIntervalSplit(emptyList(), null)
+      }
+      var coverStart = interval.start
+      var coverEnd = interval.end
+      val visible = ArrayList<Interval>(2)
+
+      if (preserveTrailingMarker && isLastLineOfAyah) {
+        val markerWidth = min(fullLineWidth * TRAILING_MARKER_LINE_FRACTION, span * 0.35f)
+        if (markerWidth > 0f && coverStart + markerWidth < coverEnd) {
+          visible.add(Interval(coverStart, coverStart + markerWidth))
+          coverStart += markerWidth
+        }
+      }
+
+      if (showFirstWord && isFirstLineOfAyah) {
+        val remaining = coverEnd - coverStart
+        val peekWidth = min(
+          fullLineWidth * FIRST_WORD_MAX_LINE_FRACTION,
+          remaining * FIRST_WORD_MAX_SPAN_FRACTION
+        )
+        if (peekWidth > 0f && coverEnd - peekWidth > coverStart) {
+          visible.add(Interval(coverEnd - peekWidth, coverEnd))
+          coverEnd -= peekWidth
+        }
+      }
+
+      val covered = if (coverEnd > coverStart) Interval(coverStart, coverEnd) else null
+      return HiddenIntervalSplit(visibleSlices = visible, coveredSlice = covered)
+    }
+
+    /**
+     * Finds the [SuraAyah] whose normalized bounds contain `(nx, ny)` (with small touch slop).
+     */
+    @VisibleForTesting
+    internal fun findAyahAtNormalizedPoint(
+      ayahRects: Map<SuraAyah, List<RectF>>,
+      nx: Float,
+      ny: Float,
+      slop: Float = 0.025f
+    ): SuraAyah? {
+      if (ayahRects.isEmpty()) return null
+      for ((sa, rects) in ayahRects) {
+        if (rects.any { nx in it.left..it.right && ny in it.top..it.bottom }) {
+          return sa
+        }
+      }
+      var best: SuraAyah? = null
+      var bestDistSq = Float.MAX_VALUE
+      for ((sa, rects) in ayahRects) {
+        for (r in rects) {
+          val dx = when {
+            nx < r.left -> r.left - nx
+            nx > r.right -> nx - r.right
+            else -> 0f
+          }
+          val dy = when {
+            ny < r.top -> r.top - ny
+            ny > r.bottom -> ny - r.bottom
+            else -> 0f
+          }
+          if (dx <= slop && dy <= slop) {
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestDistSq) {
+              bestDistSq = d2
+              best = sa
+            }
+          }
+        }
+      }
+      return best
     }
 
     /**

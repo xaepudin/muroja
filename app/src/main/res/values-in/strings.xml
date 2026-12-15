@@ -444,6 +444,8 @@
   <string name="hafiz_gesture_tip">Tips: ketuk teks tertutup untuk membuka, tekan lama untuk mengintip, atau usap atas/bawah di mode per halaman.</string>
   <string name="hafiz_first_words_none_short">Mati</string>
   <string name="hafiz_options_gestures">Gestur</string>
+  <string name="prefs_hafiz_dual_page_unified_title">Gestur halaman ganda terpadu</string>
+  <string name="prefs_hafiz_dual_page_unified_summary">Ketuk atau geser di mana saja untuk membuka dari halaman kanan ke kiri</string>
   <string name="hafiz_options_audio_bar">Tampilkan bilah audio</string>
   <string name="hafiz_options_keep_nav_bar">Tampilkan bilah navigasi</string>
   <string name="hafiz_mini_collapse">Ciutkan bilah Hifz</string>

@@ -120,6 +120,15 @@ class QuranLineByLinePresenter @Inject constructor(
           LineHifzCommand.HIDE_ALL -> revealedHifzWords.value = emptyMap()
           LineHifzCommand.REVEAL_ALL -> revealedHifzWords.value = ordered.associateWith { Int.MAX_VALUE }
           LineHifzCommand.REVEAL_FIRST_WORD -> revealedHifzWords.value = emptyMap()
+          LineHifzCommand.REVEAL_NEXT_TAP -> {
+            revealNextPerPageOnTap(readingEventPresenter.hifzConfigFlow.value)
+          }
+          LineHifzCommand.REVEAL_NEXT_SWIPE -> {
+            performLocalHifzSwipe(isDown = true, config = readingEventPresenter.hifzConfigFlow.value)
+          }
+          LineHifzCommand.HIDE_PREVIOUS_SWIPE -> {
+            performLocalHifzSwipe(isDown = false, config = readingEventPresenter.hifzConfigFlow.value)
+          }
         }
       }
       .launchIn(scope)
@@ -273,37 +282,32 @@ class QuranLineByLinePresenter @Inject constructor(
     }
     stopHifzContinuousReveal()
     peekingHifzAyah.value = null
-    val pageDetails = pageDetailsFetcher.await()
-    val ordered = orderedPageAyahs(config)
-    if (ordered.isEmpty()) {
-      onClick()
-      return
-    }
-    val wordsByAyah = pageDetails.wordBounds.groupBy { SuraAyah(it.sura, it.ayah) }
-    val wordByWord = config.shortPressStyleKey == STYLE_WORD_BY_WORD
-    val current = revealedHifzWords.value
 
     if (config.perPage) {
-      val nextAyah = ordered.firstOrNull { ayah ->
-        val words = wordsByAyah[ayah]
-        val total = words?.size ?: 1
-        effectiveRevealedWords(ayah, total, !words.isNullOrEmpty(), config, current) < total
-      }
-      if (nextAyah != null) {
-        val words = wordsByAyah[nextAyah]
-        val total = words?.size ?: 1
-        val hasWordData = !words.isNullOrEmpty()
-        val effective = effectiveRevealedWords(nextAyah, total, hasWordData, config, current)
-        val nextCount = if (wordByWord && hasWordData) {
-          (effective + 1).coerceAtMost(total)
-        } else {
-          Int.MAX_VALUE
+      if (config.isDualPage && config.dualPageUnified) {
+        val targetPage = resolveUnifiedDualPageRevealTarget()
+        if (targetPage == null) {
+          onClick()
+          return
         }
-        revealedHifzWords.value = current + (nextAyah to nextCount)
-      } else {
+        if (targetPage != page) {
+          readingEventPresenter.sendHifzCommand(targetPage, LineHifzCommand.REVEAL_NEXT_TAP)
+          return
+        }
+      }
+      if (!revealNextPerPageOnTap(config)) {
         onClick()
       }
     } else {
+      val pageDetails = pageDetailsFetcher.await()
+      val ordered = orderedPageAyahs(config)
+      if (ordered.isEmpty()) {
+        onClick()
+        return
+      }
+      val wordsByAyah = pageDetails.wordBounds.groupBy { SuraAyah(it.sura, it.ayah) }
+      val wordByWord = config.shortPressStyleKey == STYLE_WORD_BY_WORD
+      val current = revealedHifzWords.value
       val tapped = selectionHelper.ayahAt(x, y, pageDetails.ayahBounds)
       if (tapped != null && tapped in ordered) {
         val words = wordsByAyah[tapped]
@@ -322,9 +326,84 @@ class QuranLineByLinePresenter @Inject constructor(
     }
   }
 
+  private suspend fun revealNextPerPageOnTap(config: LineHifzConfig): Boolean {
+    val pageDetails = pageDetailsFetcher.await()
+    val ordered = orderedPageAyahs(config)
+    if (ordered.isEmpty()) return false
+    val wordsByAyah = pageDetails.wordBounds.groupBy { SuraAyah(it.sura, it.ayah) }
+    val wordByWord = config.shortPressStyleKey == STYLE_WORD_BY_WORD
+    val current = revealedHifzWords.value
+    val nextAyah = ordered.firstOrNull { ayah ->
+      val words = wordsByAyah[ayah]
+      val total = words?.size ?: 1
+      effectiveRevealedWords(ayah, total, !words.isNullOrEmpty(), config, current) < total
+    } ?: return false
+    val words = wordsByAyah[nextAyah]
+    val total = words?.size ?: 1
+    val hasWordData = !words.isNullOrEmpty()
+    val effective = effectiveRevealedWords(nextAyah, total, hasWordData, config, current)
+    val nextCount = if (wordByWord && hasWordData) {
+      (effective + 1).coerceAtMost(total)
+    } else {
+      Int.MAX_VALUE
+    }
+    revealedHifzWords.value = current + (nextAyah to nextCount)
+    return true
+  }
+
+  private fun dualPageSpread(): Pair<Int, Int>? {
+    val rightPage = quranInfo.mapDualPageToSinglePage(page)
+    val leftPage = rightPage + 1
+    return if (quranInfo.isValidPage(leftPage)) rightPage to leftPage else null
+  }
+
+  private fun resolveUnifiedDualPageRevealTarget(): Int? {
+    val (rightPage, leftPage) = dualPageSpread() ?: return page
+    val progressMap = readingEventPresenter.hifzProgressByPageFlow.value
+    val rightProgress = progressMap[rightPage]
+    val rightDone = rightProgress != null && rightProgress.revealedAyahs >= rightProgress.totalAyahs
+    if (!rightDone) return rightPage
+    val leftProgress = progressMap[leftPage]
+    val leftDone = leftProgress != null && leftProgress.revealedAyahs >= leftProgress.totalAyahs
+    return if (!leftDone) leftPage else null
+  }
+
+  private fun resolveUnifiedDualPageHideTarget(): Int? {
+    val (rightPage, leftPage) = dualPageSpread() ?: return page
+    val progressMap = readingEventPresenter.hifzProgressByPageFlow.value
+    val leftProgress = progressMap[leftPage]
+    val leftHasRevealed = leftProgress != null &&
+      (leftProgress.revealedAyahs > 0 || leftProgress.revealedWords > 0)
+    if (leftHasRevealed) return leftPage
+    val rightProgress = progressMap[rightPage]
+    val rightHasRevealed = rightProgress != null &&
+      (rightProgress.revealedAyahs > 0 || rightProgress.revealedWords > 0)
+    return if (rightHasRevealed) rightPage else null
+  }
+
   suspend fun onHifzSwipe(isDown: Boolean) {
     val config = readingEventPresenter.hifzConfigFlow.value
     if (!config.enabled || !config.perPage || !config.swipeEnabled) return
+    if (config.isDualPage && config.dualPageUnified) {
+      val targetPage = if (isDown) {
+        resolveUnifiedDualPageRevealTarget()
+      } else {
+        resolveUnifiedDualPageHideTarget()
+      } ?: return
+      if (targetPage != page) {
+        val command = if (isDown) {
+          LineHifzCommand.REVEAL_NEXT_SWIPE
+        } else {
+          LineHifzCommand.HIDE_PREVIOUS_SWIPE
+        }
+        readingEventPresenter.sendHifzCommand(targetPage, command)
+        return
+      }
+    }
+    performLocalHifzSwipe(isDown, config)
+  }
+
+  private suspend fun performLocalHifzSwipe(isDown: Boolean, config: LineHifzConfig) {
     stopHifzContinuousReveal()
     peekingHifzAyah.value = null
     val pageDetails = pageDetailsFetcher.await()

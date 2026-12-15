@@ -58,6 +58,7 @@ object Constants {
   const val PREF_HAFIZ_MODE_TYPE = "hafizModeType"
   const val PREF_HAFIZ_SHOW_AYAH_NUMBERS = "hafizShowAyahNumbers"
   const val PREF_HAFIZ_SWIPE_ENABLED = "hafizSwipeEnabled"
+  const val PREF_HAFIZ_DUAL_PAGE_UNIFIED = "hafizDualPageUnified"
   const val PREF_HAFIZ_FIRST_WORDS_COUNT = "hafizFirstWordsCount"
   const val PREF_HAFIZ_LONG_PRESS_STYLE = "hafizLongPressStyle"
   const val PREF_HAFIZ_SHORT_PRESS_STYLE = "hafizShortPressStyle"

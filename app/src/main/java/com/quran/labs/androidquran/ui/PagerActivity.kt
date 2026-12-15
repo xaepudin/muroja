@@ -171,6 +171,7 @@ import com.quran.page.common.data.QuranNaming
 import com.quran.page.common.factory.PageViewFactoryProvider
 import com.quran.reading.common.LineHifzCommand
 import com.quran.reading.common.LineHifzConfig
+import com.quran.reading.common.LineHifzProgress
 import com.quran.reading.common.ReadingEventPresenter
 import dev.zacsweers.metro.Inject
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
@@ -234,6 +235,9 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
   private var hafizMiniCollapsed: Boolean = false
   private var showAudioBarInHifz: Boolean = false
   private var lastHafizProgress: HafizPageProgress? = null
+  private var boundHafizTracker: AyahTracker? = null
+  private var boundHafizPages: List<Int> = emptyList()
+  private val hafizProgressByPage = mutableMapOf<Int, HafizPageProgress>()
   private var hafizBottomInsetPx: Int = 0
   private var hafizTopInsetPx: Int = 0
   private var isUpdatingHafizSettings = false
@@ -449,6 +453,8 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
 
       val pageIndex = quranInfo.getPositionFromPage(curPage, isDualPageVisible)
       viewPager.setCurrentItem(pageIndex)
+      syncLineByLineHifzConfig()
+      viewPager.post { bindCurrentPageHafizProgress() }
     }
   }
 
@@ -1425,16 +1431,20 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       unifiedCollectionMigrator.migrateIfNeeded()
     }
     lifecycleScope.launch {
-      readingEventPresenter.hifzProgressFlow.collect { lineProgress ->
-        if (lineProgress != null && lineProgress.page == currentPage) {
-          renderHafizProgress(
-            HafizPageProgress(
-              revealedAyahs = lineProgress.revealedAyahs,
-              totalAyahs = lineProgress.totalAyahs,
-              revealedWords = lineProgress.revealedWords,
-              totalWords = lineProgress.totalAyahs
-            )
-          )
+      readingEventPresenter.hifzProgressByPageFlow.collect { progressMap ->
+        if (progressMap.isEmpty() || !::viewPager.isInitialized || !quranSettings.isHafizModeEnabled || showingTranslation) {
+          return@collect
+        }
+        val visiblePages = currentVisibleHafizPages()
+        var updated = false
+        visiblePages.forEach { page ->
+          progressMap[page]?.let { lineProgress ->
+            hafizProgressByPage[page] = lineProgress.toHafizPageProgress()
+            updated = true
+          }
+        }
+        if (updated) {
+          renderCombinedHafizProgress()
         }
       }
     }
@@ -1547,7 +1557,7 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       if (quranSettings.isHafizModeEnabled) {
         hafizMiniCollapsed = false
         showAudioBarInHifz = false
-        lastHafizProgress = null
+        clearHafizProgressBindings()
         updateHafizSettingsSilently {
           it.setHafizModeEnabled(false)
           it.setHafizFirstWordsCount(0)
@@ -1569,7 +1579,9 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
         coverStyleKey = quranSettings.hafizCoverStyle,
         shortPressStyleKey = quranSettings.hafizShortPressStyle,
         longPressStyleKey = quranSettings.hafizLongPressStyle,
-        swipeEnabled = quranSettings.isHafizSwipeEnabled
+        swipeEnabled = quranSettings.isHafizSwipeEnabled,
+        isDualPage = isDualPageVisible,
+        dualPageUnified = quranSettings.isHafizDualPageUnified
       )
     )
   }
@@ -1845,34 +1857,82 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     }
   }
 
+  private fun currentVisibleHafizPages(): List<Int> {
+    if (!::viewPager.isInitialized) return emptyList()
+    val rightPage = currentPage
+    return if (isDualPageVisible && quranInfo.isValidPage(rightPage + 1)) {
+      listOf(rightPage, rightPage + 1)
+    } else {
+      listOf(rightPage)
+    }
+  }
+
+  private fun clearHafizProgressBindings() {
+    boundHafizTracker?.let { oldTracker ->
+      boundHafizPages.forEach { oldPage ->
+        oldTracker.setOnHafizProgressChangedListener(oldPage, null)
+      }
+    }
+    boundHafizTracker = null
+    boundHafizPages = emptyList()
+    hafizProgressByPage.clear()
+    lastHafizProgress = null
+  }
+
+  private fun LineHifzProgress.toHafizPageProgress(): HafizPageProgress = HafizPageProgress(
+    revealedAyahs = revealedAyahs,
+    totalAyahs = totalAyahs,
+    revealedWords = revealedWords,
+    totalWords = totalAyahs
+  )
+
   private fun bindCurrentPageHafizProgress() {
+    clearHafizProgressBindings()
     if (!quranSettings.isHafizModeEnabled || showingTranslation) {
-      lastHafizProgress = null
       hafizMiniProgress?.visibility = View.GONE
       return
     }
+    val visiblePages = currentVisibleHafizPages()
     val fragment = pagerAdapter.getFragmentIfExists(viewPager.currentItem) as? QuranPage
-    if (fragment == null) {
-      val lineProgress = readingEventPresenter.hifzProgressFlow.value
-      if (lineProgress != null && lineProgress.page == currentPage) {
-        renderHafizProgress(
-          HafizPageProgress(
-            revealedAyahs = lineProgress.revealedAyahs,
-            totalAyahs = lineProgress.totalAyahs,
-            revealedWords = lineProgress.revealedWords,
-            totalWords = lineProgress.totalAyahs
-          )
-        )
-      } else {
-        lastHafizProgress = null
+    val tracker = fragment?.getAyahTracker()
+    if (tracker != null) {
+      boundHafizTracker = tracker
+      boundHafizPages = visiblePages
+      visiblePages.forEach { page ->
+        tracker.setOnHafizProgressChangedListener(page) { progress ->
+          onHafizPageProgressUpdated(page, progress)
+        }
+        tracker.getHafizProgress(page)?.let { progress ->
+          hafizProgressByPage[page] = progress
+        }
       }
+    }
+    val lineProgressMap = readingEventPresenter.hifzProgressByPageFlow.value
+    visiblePages.forEach { page ->
+      if (page !in hafizProgressByPage) {
+        lineProgressMap[page]?.let { lineProgress ->
+          hafizProgressByPage[page] = lineProgress.toHafizPageProgress()
+        }
+      }
+    }
+    renderCombinedHafizProgress()
+  }
+
+  private fun onHafizPageProgressUpdated(page: Int, progress: HafizPageProgress) {
+    if (page !in currentVisibleHafizPages()) return
+    hafizProgressByPage[page] = progress
+    renderCombinedHafizProgress()
+  }
+
+  private fun renderCombinedHafizProgress() {
+    val combined = HafizPageProgress.combine(hafizProgressByPage.values)
+    if (combined == null) {
+      lastHafizProgress = null
+      hafizMiniProgress?.visibility = View.GONE
+      updateHafizMiniBarActiveIndicators()
       return
     }
-    val tracker = fragment.getAyahTracker()
-    tracker.setOnHafizProgressChangedListener(currentPage) { progress ->
-      renderHafizProgress(progress)
-    }
-    tracker.getHafizProgress(currentPage)?.let(::renderHafizProgress)
+    renderHafizProgress(combined)
   }
 
   private fun renderHafizProgress(progress: HafizPageProgress) {
@@ -1934,7 +1994,7 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
   private fun disableHafizMode() {
     hafizMiniCollapsed = false
     showAudioBarInHifz = false
-    lastHafizProgress = null
+    clearHafizProgressBindings()
     quranSettings.setActiveHifzScope(null, null)
     updateHafizSettingsSilently {
       it.setHafizModeEnabled(false)
@@ -1959,6 +2019,7 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       context = this,
       quranSettings = quranSettings,
       initialShowAudioBar = showAudioBarInHifz || audioStatusRepositoryBridge.audioRequest() != null,
+      isDualPage = isDualPageVisible,
       onToggleAudioBar = { show ->
         showAudioBarInHifz = show
         updateAudioBarVisibility()
@@ -2026,9 +2087,9 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     }
     updateHafizActionIcon()
     updateHafizMiniBar()
-    applyHafizActionToPage(viewPager.currentItem, currentPage, action)
-    if (isDualPages) {
-      applyHafizActionToPage(viewPager.currentItem + 1, currentPage + 1, action)
+    val position = viewPager.currentItem
+    currentVisibleHafizPages().forEach { page ->
+      applyHafizActionToPage(position, page, action)
     }
     bindCurrentPageHafizProgress()
   }
@@ -2889,7 +2950,8 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       Constants.PREF_HAFIZ_MODE_TYPE,
       Constants.PREF_HAFIZ_SHOW_AYAH_NUMBERS,
       Constants.PREF_HAFIZ_FIRST_WORDS_COUNT,
-      Constants.PREF_HAFIZ_COVER_STYLE
+      Constants.PREF_HAFIZ_COVER_STYLE,
+      Constants.PREF_HAFIZ_DUAL_PAGE_UNIFIED
     )
     private const val AUDIO_DOWNLOAD_KEY = "AUDIO_DOWNLOAD_KEY"
     private const val LAST_READ_PAGE = "LAST_READ_PAGE"

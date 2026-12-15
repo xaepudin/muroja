@@ -429,6 +429,14 @@ public class QuranSettings implements PageThemeSettings {
     prefs.edit().putBoolean(Constants.PREF_HAFIZ_SWIPE_ENABLED, enabled).apply();
   }
 
+  public boolean isHafizDualPageUnified() {
+    return prefs.getBoolean(Constants.PREF_HAFIZ_DUAL_PAGE_UNIFIED, true);
+  }
+
+  public void setHafizDualPageUnified(boolean unified) {
+    prefs.edit().putBoolean(Constants.PREF_HAFIZ_DUAL_PAGE_UNIFIED, unified).apply();
+  }
+
   public int getHafizFirstWordsCount() {
     return prefs.getInt(Constants.PREF_HAFIZ_FIRST_WORDS_COUNT, 0);
   }

@@ -54,6 +54,7 @@ import com.quran.labs.androidquran.common.audio.model.playback.PlaybackStatus
 import com.quran.labs.androidquran.common.audio.repository.AudioStatusRepository
 import com.quran.labs.androidquran.common.audio.repository.CurrentQariManager
 import com.quran.labs.androidquran.common.audio.util.QariUtil
+import com.quran.labs.androidquran.data.HafizCoverStyle
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.feature.reading.presenter.AudioPresenter
 import com.quran.labs.androidquran.feature.reading.presenter.AudioPresenterScreen
@@ -253,6 +254,8 @@ class CollectionReadingActivity : AppCompatActivity(),
     adapter.readingMode = readingMode
     adapter.arabicStyle = arabicStyle
     adapter.arabicTextSizeSp = textSizeSp.toFloat()
+    adapter.hifzCoverStyle = HafizCoverStyle.fromKey(quranSettings.hafizCoverStyle)
+    adapter.hifzShowAyahNumbers = quranSettings.isHafizShowAyahNumbers
 
     layoutManager = LinearLayoutManager(this)
     readingList.layoutManager = layoutManager
@@ -283,6 +286,8 @@ class CollectionReadingActivity : AppCompatActivity(),
 
   override fun onStart() {
     super.onStart()
+    adapter.hifzCoverStyle = HafizCoverStyle.fromKey(quranSettings.hafizCoverStyle)
+    adapter.hifzShowAyahNumbers = quranSettings.isHafizShowAyahNumbers
     audioPresenter.bind(this)
     val receiver = DefaultDownloadReceiver(this, QuranDownloadService.DOWNLOAD_TYPE_AUDIO).apply {
       setCanCancelDownload(true)

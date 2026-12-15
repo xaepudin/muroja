@@ -88,6 +88,7 @@ class HafizOptionsSheetWrapper(
   context: Context,
   private val quranSettings: QuranSettings,
   private val initialShowAudioBar: Boolean,
+  private val isDualPage: Boolean = false,
   private val onToggleAudioBar: (Boolean) -> Unit,
   private val onToggleKeepNavBar: (Boolean) -> Unit,
   private val onResetBarPosition: () -> Unit = {},
@@ -151,6 +152,7 @@ class HafizOptionsSheetWrapper(
     }
     var showAyahNumbers by remember { mutableStateOf(quranSettings.isHafizShowAyahNumbers) }
     var swipeEnabled by remember { mutableStateOf(quranSettings.isHafizSwipeEnabled) }
+    var dualPageUnified by remember { mutableStateOf(quranSettings.isHafizDualPageUnified) }
     var showAudioBar by remember { mutableStateOf(initialShowAudioBar) }
     var keepNavBar by remember { mutableStateOf(quranSettings.isHafizKeepNavigationBarVisible) }
     var hasCustomBarPos by remember { mutableStateOf(quranSettings.hasCustomHafizBarPosition()) }
@@ -647,6 +649,52 @@ class HafizOptionsSheetWrapper(
                     swipeEnabled = checked
                     onUpdateSettings { settings ->
                       settings.setHafizSwipeEnabled(checked)
+                    }
+                  }
+                )
+              }
+            }
+          }
+
+          if (perPage && isDualPage) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable {
+                  val next = !dualPageUnified
+                  dualPageUnified = next
+                  onUpdateSettings { it.setHafizDualPageUnified(next) }
+                }
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp)
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = stringResource(R.string.prefs_hafiz_dual_page_unified_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                  )
+                  Text(
+                    text = stringResource(R.string.prefs_hafiz_dual_page_unified_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                  checked = dualPageUnified,
+                  onCheckedChange = { checked ->
+                    dualPageUnified = checked
+                    onUpdateSettings { settings ->
+                      settings.setHafizDualPageUnified(checked)
                     }
                   }
                 )

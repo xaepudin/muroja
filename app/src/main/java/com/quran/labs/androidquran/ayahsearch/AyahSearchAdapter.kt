@@ -1,7 +1,9 @@
 package com.quran.labs.androidquran.ayahsearch
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.RectF
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
@@ -9,7 +11,9 @@ import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -23,6 +27,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
 import com.quran.labs.androidquran.R
+import com.quran.labs.androidquran.data.HafizCoverStyle
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.ui.collection.CollectionArabicStyle
 import com.quran.labs.androidquran.ui.collection.CollectionReadingMode
@@ -171,6 +176,26 @@ class AyahSearchAdapter(
       if (field != value) {
         field = value
         continuousArabicCache.clear()
+        if (hifzModeEnabled && rows.isNotEmpty()) {
+          notifyItemRangeChanged(0, rows.size)
+        }
+      }
+    }
+
+  var hifzCoverStyle: HafizCoverStyle = HafizCoverStyle.SUBTLE_TINT
+    set(value) {
+      if (field != value) {
+        field = value
+        if (hifzModeEnabled && rows.isNotEmpty()) {
+          notifyItemRangeChanged(0, rows.size)
+        }
+      }
+    }
+
+  var hifzShowAyahNumbers: Boolean = true
+    set(value) {
+      if (field != value) {
+        field = value
         if (hifzModeEnabled && rows.isNotEmpty()) {
           notifyItemRangeChanged(0, rows.size)
         }
@@ -382,6 +407,10 @@ class AyahSearchAdapter(
       holder.loadJob?.cancel()
       holder.loadJob = null
       holder.boundKey = null
+      holder.boundSliceId = null
+      holder.ayahRects = emptyMap()
+      holder.lastTouchNormalizedX = -1f
+      holder.lastTouchNormalizedY = -1f
     }
     super.onViewRecycled(holder)
   }
@@ -612,74 +641,89 @@ class AyahSearchAdapter(
       holder.pageBadge.visibility = View.GONE
     }
 
-    val allRevealed = !hifzModeEnabled || results.all { it.ayahId in revealedHifzAyahIds }
-
-    if (!allRevealed) {
-      holder.boundKey = null
-      holder.snippetImage.visibility = View.GONE
-      holder.snippetImage.setImageDrawable(null)
-      holder.fallbackArabic.visibility = View.VISIBLE
-      holder.fallbackArabic.typeface = quranTypeface
-      if (hifzShowFirstWord) {
-        val firstHidden = results.firstOrNull { it.ayahId !in revealedHifzAyahIds } ?: results.first()
-        holder.fallbackArabic.setTextSize(TypedValue.COMPLEX_UNIT_SP, arabicTextSizeSp)
-        holder.fallbackArabic.text = buildFirstWordCue(firstHidden.arabicText)
-      } else {
-        holder.fallbackArabic.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        val prompt = SpannableString(context.getString(R.string.collection_reading_hifz_tap_to_reveal))
-        prompt.setSpan(
-          ForegroundColorSpan(mutedHintColor),
-          0,
-          prompt.length,
-          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        holder.fallbackArabic.text = prompt
-      }
+    val hiddenAyahs = if (hifzModeEnabled) {
+      results.asSequence()
+        .filter { it.ayahId !in revealedHifzAyahIds }
+        .map { SuraAyah(it.sura, it.ayah) }
+        .toSet()
     } else {
-      val ayahs = results.map { SuraAyah(it.sura, it.ayah) }
-      val night = isNightMode
-      val highlightedAyah = activePlaybackAyah?.takeIf { isPlayingSlice }
-      val bindKey = "${row.groupIndex}:${row.page}:${ayahs.first()}-${ayahs.last()}:$night:${highlightedAyah?.sura ?: 0}:${highlightedAyah?.ayah ?: 0}"
-      holder.boundKey = bindKey
+      emptySet()
+    }
+    val hifzMask = if (hiddenAyahs.isNotEmpty()) {
+      MushafAyahSnippetLoader.HifzMaskOptions(
+        hiddenAyahs = hiddenAyahs,
+        showFirstWord = hifzShowFirstWord,
+        coverStyle = hifzCoverStyle,
+        showAyahNumbers = hifzShowAyahNumbers
+      )
+    } else {
+      null
+    }
 
-      val loader = mushafSnippetLoader
-      val cached = loader?.getCached(row.page, ayahs, night, highlightedAyah)
-      if (cached != null) {
-        holder.snippetImage.setImageBitmap(cached)
-        holder.snippetImage.visibility = View.VISIBLE
-        holder.fallbackArabic.visibility = View.GONE
-      } else {
-        // Show crisp Arabic text immediately while the Mushaf page snippet loads (or if page is not downloaded).
+    val ayahs = results.map { SuraAyah(it.sura, it.ayah) }
+    val night = isNightMode
+    val highlightedAyah = activePlaybackAyah?.takeIf { isPlayingSlice && it !in hiddenAyahs }
+    val hiddenBits = if (hiddenAyahs.isEmpty()) {
+      ""
+    } else {
+      ayahs.joinToString("") { if (it in hiddenAyahs) "1" else "0" } +
+        ":$hifzShowFirstWord:${hifzCoverStyle.key}:$hifzShowAyahNumbers"
+    }
+    val sliceId = "${row.groupIndex}:${row.page}:${ayahs.first()}-${ayahs.last()}"
+    val bindKey = "$sliceId:$night:${highlightedAyah?.sura ?: 0}:${highlightedAyah?.ayah ?: 0}:$hiddenBits"
+    val sameSliceAlreadyShown = holder.boundSliceId == sliceId && holder.snippetImage.visibility == View.VISIBLE
+    holder.boundKey = bindKey
+    holder.boundSliceId = sliceId
+
+    val loader = mushafSnippetLoader
+    val cached = loader?.getCachedRendered(row.page, ayahs, night, highlightedAyah, hifzMask)
+    if (cached != null) {
+      holder.snippetImage.setImageBitmap(cached.bitmap)
+      holder.ayahRects = cached.ayahRects
+      holder.snippetImage.visibility = View.VISIBLE
+      holder.fallbackArabic.visibility = View.GONE
+    } else {
+      if (!sameSliceAlreadyShown) {
+        // Show fallback Arabic while the Mushaf page snippet loads (or if page is not downloaded).
         holder.snippetImage.visibility = View.GONE
         holder.snippetImage.setImageDrawable(null)
-        holder.fallbackArabic.visibility = View.VISIBLE
-        holder.fallbackArabic.typeface = quranTypeface
-        holder.fallbackArabic.setTextSize(TypedValue.COMPLEX_UNIT_SP, arabicTextSizeSp)
-        holder.fallbackArabic.text = if (row.isSingleAyahCard) {
-          buildArabicText(results.first())
-        } else {
-          buildContinuousArabic(results)
-        }
+        holder.ayahRects = emptyMap()
+        bindMushafFallbackArabic(holder, row, hiddenAyahs)
+      }
 
-        if (loader != null && coroutineScope != null) {
-          holder.loadJob = coroutineScope.launch {
-            val bitmap = loader.loadSnippet(row.page, ayahs, night, primaryTextColor, highlightedAyah)
-            if (bitmap != null && !bitmap.isRecycled && holder.boundKey == bindKey) {
-              holder.snippetImage.setImageBitmap(bitmap)
-              holder.snippetImage.visibility = View.VISIBLE
-              holder.fallbackArabic.visibility = View.GONE
-            }
+      if (loader != null && coroutineScope != null) {
+        holder.loadJob = coroutineScope.launch {
+          val rendered = loader.loadRenderedSnippet(
+            page = row.page,
+            ayahs = ayahs,
+            isNightMode = night,
+            inkColor = primaryTextColor,
+            highlightedAyah = highlightedAyah,
+            hifzMask = hifzMask
+          )
+          if (rendered != null && !rendered.bitmap.isRecycled && holder.boundKey == bindKey) {
+            holder.snippetImage.setImageBitmap(rendered.bitmap)
+            holder.ayahRects = rendered.ayahRects
+            holder.snippetImage.visibility = View.VISIBLE
+            holder.fallbackArabic.visibility = View.GONE
+          } else if (rendered == null && holder.boundKey == bindKey) {
+            holder.snippetImage.visibility = View.GONE
+            holder.snippetImage.setImageDrawable(null)
+            holder.ayahRects = emptyMap()
+            bindMushafFallbackArabic(holder, row, hiddenAyahs)
           }
         }
       }
     }
 
-    if (!showTranslation || !allRevealed) {
+    if (!showTranslation) {
       holder.translation.visibility = View.GONE
     } else {
       val translations = if (row.isSingleAyahCard) {
         val single = results.first()
-        if (single.translation.isNullOrEmpty() && single.translationSpanned.isNullOrEmpty()) {
+        if ((hifzModeEnabled && single.ayahId !in revealedHifzAyahIds) ||
+          (single.translation.isNullOrEmpty() && single.translationSpanned.isNullOrEmpty())
+        ) {
           ""
         } else {
           resolveTranslationText(single)
@@ -696,14 +740,40 @@ class AyahSearchAdapter(
       }
     }
 
+    attachMushafTouchTracker(holder)
+
     holder.itemView.setOnClickListener {
       if (hifzModeEnabled) {
-        val hasHidden = results.any { it.ayahId !in revealedHifzAyahIds }
-        if (hasHidden) {
-          results.forEach { revealedHifzAyahIds.add(it.ayahId) }
+        val tappedAyah = if (holder.lastTouchNormalizedX in 0f..1f && holder.lastTouchNormalizedY in 0f..1f) {
+          MushafAyahSnippetLoader.findAyahAtNormalizedPoint(
+            ayahRects = holder.ayahRects,
+            nx = holder.lastTouchNormalizedX,
+            ny = holder.lastTouchNormalizedY
+          )
         } else {
-          results.forEach { revealedHifzAyahIds.remove(it.ayahId) }
+          null
         }
+        holder.lastTouchNormalizedX = -1f
+        holder.lastTouchNormalizedY = -1f
+
+        val matchedResult = tappedAyah?.let { target ->
+          results.firstOrNull { it.sura == target.sura && it.ayah == target.ayah }
+        }
+        if (matchedResult != null) {
+          if (matchedResult.ayahId in revealedHifzAyahIds) {
+            revealedHifzAyahIds.remove(matchedResult.ayahId)
+          } else {
+            revealedHifzAyahIds.add(matchedResult.ayahId)
+          }
+        } else {
+          val nextHidden = results.firstOrNull { it.ayahId !in revealedHifzAyahIds }
+          if (nextHidden != null) {
+            revealedHifzAyahIds.add(nextHidden.ayahId)
+          } else {
+            results.forEach { revealedHifzAyahIds.remove(it.ayahId) }
+          }
+        }
+        holder.itemView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         val pos = holder.bindingAdapterPosition
         if (pos != RecyclerView.NO_POSITION) {
           notifyItemChanged(pos)
@@ -712,6 +782,57 @@ class AyahSearchAdapter(
       } else {
         results.firstOrNull()?.let(onResultClick)
       }
+    }
+  }
+
+  private fun bindMushafFallbackArabic(
+    holder: MushafViewHolder,
+    row: Row.Mushaf,
+    hiddenAyahs: Set<SuraAyah>
+  ) {
+    holder.fallbackArabic.visibility = View.VISIBLE
+    holder.fallbackArabic.typeface = quranTypeface
+    holder.fallbackArabic.setTextSize(TypedValue.COMPLEX_UNIT_SP, arabicTextSizeSp)
+    val results = row.results
+    if (hifzModeEnabled && hiddenAyahs.isNotEmpty()) {
+      holder.fallbackArabic.text = if (row.isSingleAyahCard) {
+        if (hifzShowFirstWord) {
+          buildFirstWordCue(results.first().arabicText)
+        } else {
+          ""
+        }
+      } else {
+        buildContinuousArabic(results)
+      }
+    } else {
+      holder.fallbackArabic.text = if (row.isSingleAyahCard) {
+        buildArabicText(results.first())
+      } else {
+        buildContinuousArabic(results)
+      }
+    }
+  }
+
+  @SuppressLint("ClickableViewAccessibility")
+  private fun attachMushafTouchTracker(holder: MushafViewHolder) {
+    if (!hifzModeEnabled) {
+      holder.snippetImage.setOnTouchListener(null)
+      return
+    }
+    holder.snippetImage.setOnTouchListener { v, event ->
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> {
+          if (v.width > 0 && v.height > 0) {
+            holder.lastTouchNormalizedX = (event.x / v.width).coerceIn(0f, 1f)
+            holder.lastTouchNormalizedY = (event.y / v.height).coerceIn(0f, 1f)
+          }
+        }
+        MotionEvent.ACTION_CANCEL -> {
+          holder.lastTouchNormalizedX = -1f
+          holder.lastTouchNormalizedY = -1f
+        }
+      }
+      false
     }
   }
 
@@ -1148,6 +1269,10 @@ class AyahSearchAdapter(
     val translation: TextView = itemView.findViewById(R.id.mushaf_translation)
     var loadJob: Job? = null
     var boundKey: String? = null
+    var boundSliceId: String? = null
+    var ayahRects: Map<SuraAyah, List<RectF>> = emptyMap()
+    var lastTouchNormalizedX: Float = -1f
+    var lastTouchNormalizedY: Float = -1f
   }
 
   class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {

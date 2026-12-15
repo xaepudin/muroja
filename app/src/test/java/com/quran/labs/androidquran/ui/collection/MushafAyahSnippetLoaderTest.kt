@@ -1,6 +1,8 @@
 package com.quran.labs.androidquran.ui.collection
 
+import android.graphics.RectF
 import com.google.common.truth.Truth.assertThat
+import com.quran.data.model.SuraAyah
 import com.quran.labs.androidquran.ui.collection.MushafAyahSnippetLoader.ImageLineBand
 import com.quran.labs.androidquran.ui.collection.MushafAyahSnippetLoader.Interval
 import org.junit.Test
@@ -103,5 +105,46 @@ class MushafAyahSnippetLoaderTest {
     assertThat(adjusted[1].top).isEqualTo(205)
     assertThat(adjusted[1].bottom).isEqualTo(310)
     assertThat(adjusted[2].top).isEqualTo(320)
+  }
+
+  @Test
+  fun `splitHiddenInterval covers full span by default and peeks right edge for first word`() {
+    val fullCover = MushafAyahSnippetLoader.splitHiddenInterval(
+      interval = Interval(0.10f, 0.90f),
+      isFirstLineOfAyah = true,
+      isLastLineOfAyah = true,
+      showFirstWord = false,
+      preserveTrailingMarker = false,
+      fullLineWidth = 1f
+    )
+    assertThat(fullCover.visibleSlices).isEmpty()
+    assertThat(fullCover.coveredSlice).isEqualTo(Interval(0.10f, 0.90f))
+
+    val firstWordPeek = MushafAyahSnippetLoader.splitHiddenInterval(
+      interval = Interval(0.10f, 0.90f),
+      isFirstLineOfAyah = true,
+      isLastLineOfAyah = false,
+      showFirstWord = true,
+      preserveTrailingMarker = false,
+      fullLineWidth = 1f
+    )
+    assertThat(firstWordPeek.visibleSlices).hasSize(1)
+    assertThat(firstWordPeek.visibleSlices[0].end).isWithin(0.0001f).of(0.90f)
+    assertThat(firstWordPeek.visibleSlices[0].start).isWithin(0.0001f).of(0.70f)
+    assertThat(firstWordPeek.coveredSlice!!.start).isWithin(0.0001f).of(0.10f)
+    assertThat(firstWordPeek.coveredSlice!!.end).isWithin(0.0001f).of(0.70f)
+
+    val withMarkerAndFirstWord = MushafAyahSnippetLoader.splitHiddenInterval(
+      interval = Interval(0.10f, 0.90f),
+      isFirstLineOfAyah = true,
+      isLastLineOfAyah = true,
+      showFirstWord = true,
+      preserveTrailingMarker = true,
+      fullLineWidth = 1f
+    )
+    assertThat(withMarkerAndFirstWord.visibleSlices).hasSize(2)
+    assertThat(withMarkerAndFirstWord.coveredSlice).isNotNull()
+    assertThat(withMarkerAndFirstWord.coveredSlice!!.start).isGreaterThan(0.10f)
+    assertThat(withMarkerAndFirstWord.coveredSlice!!.end).isLessThan(0.90f)
   }
 }

@@ -368,6 +368,14 @@ class AyahTrackerPresenter @Inject constructor(
       quranSettings.hafizShortPressStyle,
       HafizRevealStyle.REVEAL
     )
+    if (isHafizPerPage() && quranSettings.isHafizDualPageUnified && items.size > 1) {
+      val ordered = items.sortedBy { it.page }
+      val target = ordered.firstOrNull { candidate ->
+        val progress = candidate.getHafizProgress()
+        progress == null || progress.revealedAyahs < progress.totalAyahs
+      } ?: return false
+      return target.revealHafizAyahOnTap(target.page, 0, 0, style)
+    }
     val ayah = item.getAyahForPosition(page, event.x, event.y)
     if (ayah == null) {
       // In per-page mode, tapping blank space between lines on the mushaf page still reveals the
@@ -413,6 +421,23 @@ class AyahTrackerPresenter @Inject constructor(
 
   private fun handleHafizSwipe(page: Int, eventType: EventType) {
     if (!isHafizModeEnabled() || !isHafizPerPage() || !quranSettings.isHafizSwipeEnabled) {
+      return
+    }
+    if (quranSettings.isHafizDualPageUnified && items.size > 1) {
+      val ordered = items.sortedBy { it.page }
+      if (eventType == EventType.SWIPE_DOWN) {
+        val target = ordered.firstOrNull { candidate ->
+          val progress = candidate.getHafizProgress()
+          progress == null || progress.revealedAyahs < progress.totalAyahs
+        } ?: return
+        target.revealNextHafizPageAyah(target.page)
+      } else {
+        val target = ordered.lastOrNull { candidate ->
+          val progress = candidate.getHafizProgress()
+          progress != null && (progress.revealedAyahs > 0 || progress.revealedWords > 0)
+        } ?: return
+        target.hidePreviousHafizPageAyah(target.page)
+      }
       return
     }
     val item = items.firstOrNull { it.page == page } ?: return
