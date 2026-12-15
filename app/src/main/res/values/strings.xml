@@ -276,6 +276,8 @@
   <string name="prefs_hafiz_action_peek">Peek while held</string>
   <string name="prefs_hafiz_swipe_enabled_title">Swipe up/down to change ayah</string>
   <string name="prefs_hafiz_swipe_enabled_summary">Swipe down to reveal the next ayah and swipe up to hide the previous ayah</string>
+  <string name="prefs_hafiz_dual_page_unified_title">Unified dual-page gestures</string>
+  <string name="prefs_hafiz_dual_page_unified_summary">Tap or swipe anywhere to reveal from right page to left page</string>
   <string name="prefs_hafiz_show_ayah_numbers_title">Show ayah numbers</string>
   <string name="prefs_hafiz_show_ayah_numbers_summary">Keep the ayah number markers visible while the text is covered</string>
   <string name="prefs_ayah_text_title">Ayah text size</string>

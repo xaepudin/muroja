@@ -8,13 +8,27 @@ import com.quran.page.common.data.AyahBounds
 import com.quran.page.common.data.AyahCoordinates
 import com.quran.page.common.data.coordinates.GlyphCoords
 
-/** Live reveal progress for the current mushaf page while Hifz mode is active. */
+/** Live reveal progress for the current mushaf page(s) while Hifz mode is active. */
 data class HafizPageProgress(
   val revealedAyahs: Int,
   val totalAyahs: Int,
   val revealedWords: Int,
   val totalWords: Int
-)
+) {
+  operator fun plus(other: HafizPageProgress): HafizPageProgress = HafizPageProgress(
+    revealedAyahs = revealedAyahs + other.revealedAyahs,
+    totalAyahs = totalAyahs + other.totalAyahs,
+    revealedWords = revealedWords + other.revealedWords,
+    totalWords = totalWords + other.totalWords
+  )
+
+  companion object {
+    fun combine(progresses: Collection<HafizPageProgress>): HafizPageProgress? {
+      if (progresses.isEmpty()) return null
+      return progresses.reduce { acc, item -> acc + item }
+    }
+  }
+}
 
 /**
  * Immutable per-page precomputed Hifz geometry and word-offset index.

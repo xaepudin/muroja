@@ -34,7 +34,8 @@ class ReadingEventPresenter @Inject constructor(private val quranInfo: QuranInfo
     extraBufferCapacity = 4,
     onBufferOverflow = DROP_OLDEST
   )
-  private val hifzProgressInternalFlow = MutableStateFlow<LineHifzProgress?>(null)
+  private val hifzProgressByPageInternalFlow =
+    MutableStateFlow<Map<Int, LineHifzProgress>>(emptyMap())
 
   val clicksFlow: Flow<Unit> = clicksInternalFlow.asSharedFlow()
   val quranClicksFlow: Flow<QuranId> = quranClickInternalFlow.asSharedFlow()
@@ -44,7 +45,8 @@ class ReadingEventPresenter @Inject constructor(private val quranInfo: QuranInfo
   val detailsPanelAyahFlow: StateFlow<SuraAyah?> = detailsPanelAyahInternalFlow.asStateFlow()
   val hifzConfigFlow: StateFlow<LineHifzConfig> = hifzConfigInternalFlow.asStateFlow()
   val hifzCommandFlow: Flow<Pair<Int, LineHifzCommand>> = hifzCommandInternalFlow.asSharedFlow()
-  val hifzProgressFlow: StateFlow<LineHifzProgress?> = hifzProgressInternalFlow.asStateFlow()
+  val hifzProgressByPageFlow: StateFlow<Map<Int, LineHifzProgress>> =
+    hifzProgressByPageInternalFlow.asStateFlow()
 
   val isDetailsPanelOpen: Boolean
     get() = detailsPanelInternalFlow.value
@@ -132,7 +134,10 @@ class ReadingEventPresenter @Inject constructor(private val quranInfo: QuranInfo
   }
 
   fun reportHifzProgress(progress: LineHifzProgress) {
-    hifzProgressInternalFlow.value = progress
+    val current = hifzProgressByPageInternalFlow.value
+    if (current[progress.page] != progress) {
+      hifzProgressByPageInternalFlow.value = current + (progress.page to progress)
+    }
   }
 }
 
@@ -146,7 +151,9 @@ data class LineHifzConfig(
   val coverStyleKey: String = "blank",
   val shortPressStyleKey: String = "reveal",
   val longPressStyleKey: String = "reveal",
-  val swipeEnabled: Boolean = true
+  val swipeEnabled: Boolean = true,
+  val isDualPage: Boolean = false,
+  val dualPageUnified: Boolean = true
 )
 
 data class LineHifzProgress(
@@ -159,5 +166,8 @@ data class LineHifzProgress(
 enum class LineHifzCommand {
   HIDE_ALL,
   REVEAL_ALL,
-  REVEAL_FIRST_WORD
+  REVEAL_FIRST_WORD,
+  REVEAL_NEXT_TAP,
+  REVEAL_NEXT_SWIPE,
+  HIDE_PREVIOUS_SWIPE
 }
