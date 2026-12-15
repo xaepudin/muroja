@@ -112,7 +112,7 @@ class QuranListAdapter(
   }
 
   override fun onClick(v: View) {
-    val position = v.tag as? Int ?: RecyclerView.NO_POSITION
+    val position = adapterPosition(v)
     if (position != RecyclerView.NO_POSITION) {
       val element = elements[position]
       if (touchListener == null) {
@@ -125,13 +125,17 @@ class QuranListAdapter(
 
   override fun onLongClick(v: View): Boolean {
     touchListener?.let { listener ->
-      val position = v.tag as? Int ?: RecyclerView.NO_POSITION
+      val position = adapterPosition(v)
       if (position != RecyclerView.NO_POSITION) {
         return listener.onLongClick(elements[position], position)
       }
     }
     return false
   }
+
+  // the position in this adapter, which can sit behind a header in a ConcatAdapter
+  private fun adapterPosition(v: View): Int =
+    recyclerView.findContainingViewHolder(v)?.bindingAdapterPosition ?: RecyclerView.NO_POSITION
 
   fun setElements(elements: Array<QuranRow>) {
     this.elements = elements

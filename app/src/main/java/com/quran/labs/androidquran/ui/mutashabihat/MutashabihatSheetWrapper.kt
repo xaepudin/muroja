@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -113,6 +114,7 @@ class MutashabihatSheetWrapper private constructor(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    val resources = LocalResources.current
 
     var loading by remember { mutableStateOf(true) }
     var result by remember { mutableStateOf<MutashabihResult?>(null) }
@@ -356,7 +358,7 @@ class MutashabihatSheetWrapper private constructor(
                       }
                     },
                     onAddNote = {
-                      val noteTitle = ctx.getString(
+                      val noteTitle = resources.getString(
                         R.string.mutashabihat_note_prefill_title,
                         "$sourceSuraName ${ayah.sura}:${ayah.ayah}",
                         "$candSuraName ${match.sura}:${match.ayah}"

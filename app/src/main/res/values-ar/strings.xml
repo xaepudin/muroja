@@ -246,6 +246,7 @@
 
   <string name="import_data">استيراد البيانات</string>
   <string name="import_data_and_merge">إذا قمت باستيراد هذا الملف، فسيضيف %1$d مرجعيات و %2$d تصنيفات إلى بياناتك الحالية. استيراد؟</string>
+  <string name="import_data_with_reading_bookmarks">ستحلّ كل علامة قراءة في هذه النسخة الاحتياطية محلّ العلامة من اللون نفسه، بما في ذلك موضعها المحفوظ واسمها.\n\nسيتم دمج المرجعيات (%1$d) والتصنيفات (%2$d) مع بياناتك الحالية.\n\nإذا كنت مسجّل الدخول، فستتم مزامنة هذه التغييرات مع أجهزتك الأخرى.</string>
   <string name="import_successful">تم الاستيراد بنجاح</string>
   <string name="export_data_error">خطأ في استيراد البيانات.</string>
   <string name="warning">تحذير</string>
@@ -258,11 +259,17 @@
     <item quantity="one">تم حذف عنصر واحد</item>
     <item quantity="two">تم حذف عنصران</item>
     <item quantity="few">تم حذف %d عناصر</item>
-    <item quantity="many">تم حذف %d عنصر</item>
+    <item quantity="many">تم حذف %d عنصرًا</item>
+    <item quantity="other">تم حذف %d عنصر</item>
   </plurals>
   <string name="undo">تراجع</string>
 
   <!-- bookmarks empty state -->
+  <string name="bookmark_migration_title">تعذّر نقل المرجعيات</string>
+  <string name="bookmark_migration_message">لا تزال بياناتك الأصلية على هذا الجهاز. قد لا تظهر بعض المرجعيات والوسوم وسجل القراءة، ولن تتم مزامنتها حتى يتم نقلها. يمكنك مواصلة القراءة وسنحاول مجددًا عند إعادة تشغيل التطبيق.</string>
+  <string name="bookmark_migration_storage">وفّر مساحة على جهازك لنقل المرجعيات والوسوم وسجل القراءة. لا تزال بياناتك الأصلية على هذا الجهاز. يمكنك مواصلة القراءة وسنحاول مجددًا عند إعادة تشغيل التطبيق.</string>
+  <string name="bookmark_migration_pending">قد لا تظهر بعض المرجعيات والوسوم وسجل القراءة السابقة، ولن تتم مزامنتها حتى يتم نقلها. سنحاول مجددًا عند إعادة تشغيل التطبيق.</string>
+
   <string name="bookmarks_empty_title">لا توجد مرجعيات بعد</string>
   <string name="bookmarks_empty_subtitle">اضغط على أيقونة المرجعية لحفظ صفحة، أو اضغط مطولاً على آية لحفظها كمرجعية.</string>
   <string name="reading_bookmark">علامة موضع القراءة</string>

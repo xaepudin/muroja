@@ -105,8 +105,7 @@
 
   <!-- Shown above search results when we receive a search request. -->
   <plurals name="search_results">
-    <item quantity="one">Satu hasil untuk \"%1$s\": </item>
-    <item quantity="other">%2$d hasil untuk \"%1$s\": </item>
+    <item quantity="other">%2$d hasil untuk \"%1$s\":</item>
   </plurals>
 
   <!-- m permissions stuff -->
@@ -258,6 +257,7 @@
   <string name="import_data">Impor Data</string>
   <string name="import_data_and_merge">Jika Anda mengimpor berkas ini, %1$d penanda dan %2$d koleksi akan ditambahkan ke data saat ini. Impor?</string>
   <string name="import_data_and_merge_with_hifz">Jika Anda mengimpor berkas ini, %1$d penanda, %2$d koleksi, dan %3$d target Hifz akan ditambahkan ke data saat ini. Impor?</string>
+  <string name="import_data_with_reading_bookmarks">Setiap penanda baca dalam cadangan ini akan menggantikan posisi dan nama yang tersimpan untuk penanda dengan warna yang sama.\n\n%1$d penanda dan %2$d koleksi akan digabungkan dengan data Anda saat ini.\n\nJika Anda sudah masuk, perubahan ini akan disinkronkan ke perangkat Anda yang lain.</string>
   <string name="import_successful">Impor Berhasil</string>
   <string name="export_data_error">Kesalahan saat mengekspor data</string>
   <string name="exported_data">Data diekspor ke %1$s</string>
@@ -338,7 +338,6 @@
   <string name="makki">Makki</string>
   <string name="madani">Madani</string>
   <plurals name="verses">
-    <item quantity="one">Satu ayat</item>
     <item quantity="other">%s ayat</item>
   </plurals>
 
@@ -372,7 +371,6 @@
   <string name="edit_tag">Ubah Label</string>
   <string name="new_tag">Label Baru</string>
   <plurals name="bookmark_tag_deleted">
-    <item quantity="one">Menghapus satu item</item>
     <item quantity="other">Menghapus %d item</item>
   </plurals>
   <string name="undo">Batal</string>

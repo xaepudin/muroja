@@ -52,18 +52,29 @@ class QuranImportActivity : AppCompatActivity(), ActivityCompat.OnRequestPermiss
   fun isShowingDialog(): Boolean = alertDialog != null
 
   fun showImportConfirmationDialog(bookmarkData: BookmarkData) {
+    val collectionCount = if (bookmarkData.collections.isNotEmpty()) {
+      bookmarkData.collections.size
+    } else {
+      bookmarkData.tags.size
+    }
     val baseMessage = if (bookmarkData.hifzEntries.isNotEmpty()) {
       getString(
         R.string.import_data_and_merge_with_hifz,
         bookmarkData.bookmarks.size,
-        bookmarkData.collections.size,
+        collectionCount,
         bookmarkData.hifzEntries.size
+      )
+    } else if (bookmarkData.readingBookmarks.isNotEmpty()) {
+      getString(
+        R.string.import_data_with_reading_bookmarks,
+        bookmarkData.bookmarks.size,
+        collectionCount
       )
     } else {
       getString(
         R.string.import_data_and_merge,
         bookmarkData.bookmarks.size,
-        bookmarkData.collections.size
+        collectionCount
       )
     }
     val dialogMessage = if (bookmarkData.ayahNotes.isNotEmpty()) {

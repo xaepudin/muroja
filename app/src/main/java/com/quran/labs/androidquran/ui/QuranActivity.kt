@@ -26,6 +26,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentPagerAdapter
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import androidx.viewpager.widget.ViewPager
 import com.quran.data.core.QuranInfo
 import com.quran.data.dao.RecentPagesDao
@@ -41,6 +42,7 @@ import com.quran.labs.androidquran.ayahsearch.AyahSearchActivity
 import com.quran.labs.androidquran.data.Constants
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.feature.reading.model.LatestPageTracker
+import com.quran.labs.androidquran.model.bookmark.LegacyBookmarksMigrator
 import com.quran.labs.androidquran.model.collection.UnifiedCollectionMigrator
 import com.quran.labs.androidquran.presenter.data.QuranIndexEventLogger
 import com.quran.labs.androidquran.presenter.translation.TranslationManagerPresenter
@@ -69,10 +71,7 @@ import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import kotlin.math.abs
@@ -94,6 +93,8 @@ import kotlin.math.abs
 class QuranActivity : AppCompatActivity(),
     OnBookmarkTagsUpdateListener,
     JumpDestination {
+  @Inject lateinit var legacyBookmarksMigrator: LegacyBookmarksMigrator
+  private var migrationDialog: AlertDialog? = null
   private var upgradeDialog: AlertDialog? = null
   private var showedTranslationUpgradeDialog = false
   private var isRtl = false
@@ -102,23 +103,8 @@ class QuranActivity : AppCompatActivity(),
   private var isPaused = false
   private var supportActionMode: ActionMode? = null
   private val compositeDisposable = CompositeDisposable()
-  private val latestPageFlow: Flow<Int> by lazy {
-    combine(
-      recentPagesDao.recentPagesFlow()
-        .map { recentPages -> recentPages.firstOrNull()?.page ?: Constants.NO_PAGE },
-      latestPageTracker.latestPage
-    ) { persistedPage, latestPage ->
-      latestPage
-        ?.takeIf { it.pageType == settings.pageType }
-        ?.page
-        ?: persistedPage
-    }
-      .distinctUntilChanged()
-  }
 
-  suspend fun latestPage(): Int {
-    return latestPageFlow.first()
-  }
+  internal val latestPageFlow: Flow<Int> get() = latestPageTracker.latestPage
 
   private var backStackListener: FragmentManager.OnBackStackChangedListener? = null
   private lateinit var supportActionModeClearingCallback: OnBackPressedCallback
@@ -130,9 +116,9 @@ class QuranActivity : AppCompatActivity(),
   @Inject
   lateinit var audioUtils: AudioUtils
   @Inject
-  lateinit var recentPagesDao: RecentPagesDao
-  @Inject
   lateinit var latestPageTracker: LatestPageTracker
+  @Inject
+  lateinit var recentPagesDao: RecentPagesDao
   @Inject
   lateinit var translationManagerPresenter: TranslationManagerPresenter
   @Inject
@@ -214,20 +200,16 @@ class QuranActivity : AppCompatActivity(),
       val extras = intent.extras
       if (extras != null) {
         if (extras.getBoolean(EXTRA_SHOW_TRANSLATION_UPGRADE, false)) {
-          if (!showedTranslationUpgradeDialog) {
+          if (!showedTranslationUpgradeDialog && legacyBookmarksMigrator.failure.value == null) {
             showTranslationsUpgradeDialog()
           }
         }
-      }
-      if (ShortcutsActivity.ACTION_JUMP_TO_LATEST == intent.action) {
-        jumpToLastPage()
-      } else if (ShortcutsActivity.ACTION_HIFZ_MODE == intent.action) {
-        jumpToLastPage(enableHifzMode = true)
       }
     }
     lifecycleScope.launch {
       unifiedCollectionMigrator.migrateIfNeeded()
     }
+    checkBookmarkMigration()
     updateTranslationsListAsNeeded()
     quranIndexEventLogger.logAnalytics()
   }
@@ -239,6 +221,37 @@ class QuranActivity : AppCompatActivity(),
     val targetPos = activeTabs.indexOf(requestedTab)
     if (targetPos >= 0) {
       findViewById<ViewPager>(R.id.index_pager)?.currentItem = targetPos
+    }
+  }
+
+  // Normal launch already checked during setup. Restoring this task after process death
+  // bypasses setup, so join or start the same process-wide attempt here too.
+  private fun checkBookmarkMigration(retry: LegacyBookmarksMigrator.Failure? = null) {
+    lifecycleScope.launch {
+      legacyBookmarksMigrator.migrateIfNeeded(retry)
+      val action = intent?.action
+      if (action != null) {
+        // A restored shortcut may need the reading history imported by this attempt.
+        if (action == ShortcutsActivity.ACTION_JUMP_TO_LATEST) {
+          jumpToLastPage()
+        } else if (action == ShortcutsActivity.ACTION_HIFZ_MODE) {
+          jumpToLastPage(enableHifzMode = true)
+        }
+        return@launch
+      }
+      lifecycle.withResumed {
+        val failure = legacyBookmarksMigrator.failure.value ?: return@withResumed
+        if (failure.dismissed || isFinishing) return@withResumed
+        val dialog = Builder(this@QuranActivity)
+          .setTitle(R.string.bookmark_migration_title)
+          .setMessage(if (failure.storageFull) R.string.bookmark_migration_storage else R.string.bookmark_migration_message)
+          .setNegativeButton(R.string.whats_new_continue) { _, _ -> failure.dismissed = true }
+          .setOnCancelListener { failure.dismissed = true }
+        if (failure.canRetry) {
+          dialog.setPositiveButton(R.string.download_retry) { _, _ -> checkBookmarkMigration(failure) }
+        }
+        migrationDialog = dialog.show()
+      }
     }
   }
 
@@ -282,6 +295,7 @@ class QuranActivity : AppCompatActivity(),
   }
 
   override fun onDestroy() {
+    migrationDialog?.dismiss()
     // only set to handle Android Q memory leaks
     backStackListener?.let {
       supportFragmentManager.removeOnBackStackChangedListener(it)
@@ -432,7 +446,7 @@ class QuranActivity : AppCompatActivity(),
 
   private fun jumpToLastPage(enableHifzMode: Boolean = false) {
     lifecycleScope.launch {
-      val recentPage = latestPage()
+      val recentPage = latestPageFlow.first()
       val targetPage = if (recentPage == Constants.NO_PAGE) 1 else recentPage
       if (enableHifzMode) {
         quranNavigator.jumpTo(Page(targetPage), showTranslation = false, enableHifzMode = true)

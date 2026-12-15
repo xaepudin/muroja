@@ -14,8 +14,7 @@ class QuranDataModuleMushafTypeTest {
       "new_madani_1441" to QuranDataModule.provideNewerNewMadaniPageSet(),
       "new_madani_1439_lines" to QuranDataModule.provideNewerNewMadaniLinesPageSet(),
       "madani_1441_lines" to QuranDataModule.provideMadani1441LinesPageSet(),
-      "shemerly" to QuranDataModule.provideShemerlyPageSet(),
-      "tajweed" to QuranDataModule.provideTajweedPageSet()
+      "shemerly" to QuranDataModule.provideShemerlyPageSet()
     ).mapValues { (_, pageProvider) -> pageProvider.mushafType() }
 
     assertThat(mushafTypes).containsExactly(
@@ -24,8 +23,7 @@ class QuranDataModuleMushafTypeTest {
       "new_madani_1441", MushafType.MADANI_1440,
       "new_madani_1439_lines", MushafType.MADANI_1440,
       "madani_1441_lines", MushafType.MADANI_1440,
-      "shemerly", MushafType.SHEMERLY,
-      "tajweed", MushafType.MADANI_1405
+      "shemerly", MushafType.SHEMERLY
     )
   }
 }

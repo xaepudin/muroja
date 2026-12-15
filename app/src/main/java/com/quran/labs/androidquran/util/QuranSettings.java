@@ -58,6 +58,8 @@ public class QuranSettings implements PageThemeSettings {
   private volatile SuraAyah activeHifzScopeStart = null;
   private volatile SuraAyah activeHifzScopeEnd = null;
 
+  private static final String LEGACY_BOOKMARK_PAGE_TYPE = "legacyBookmarkPageType";
+
   private static QuranSettings instance;
 
   private final Context appContext;
@@ -250,6 +252,10 @@ public class QuranSettings implements PageThemeSettings {
 
   public boolean isShowJuzTab() {
     return prefs.getBoolean(PREF_SHOW_JUZ_TAB, false);
+  }
+
+  public void setShowJuzTab(boolean show) {
+    prefs.edit().putBoolean(PREF_SHOW_JUZ_TAB, show).apply();
   }
 
   public boolean isShowKhatamPlan() {
@@ -608,7 +614,15 @@ public class QuranSettings implements PageThemeSettings {
   }
 
   public void setPageType(String pageType) {
-    prefs.edit().putString(Constants.PREF_PAGE_TYPE, pageType).apply();
+    // If storage was full before the destination could save the original layout, remember
+    // it alongside the first page type change (including a download-on-demand fallback).
+    SharedPreferences.Editor editor = prefs.edit();
+    String previous = getPageType();
+    if (previous != null && !previous.equals(pageType) && !haveMigratedLegacyBookmarksToMobileSync()
+        && !prefs.contains(LEGACY_BOOKMARK_PAGE_TYPE)) {
+      editor.putString(LEGACY_BOOKMARK_PAGE_TYPE, previous);
+    }
+    editor.putString(Constants.PREF_PAGE_TYPE, pageType).apply();
     clearDefaultImagesDirectory();
   }
 
@@ -752,12 +766,18 @@ public class QuranSettings implements PageThemeSettings {
         .putInt(Constants.PREF_CURRENT_AUDIO_REVISION, version).apply();
   }
 
+  @NonNull
+  public String legacyBookmarkPageType(@NonNull String currentPageType) {
+    return prefs.getString(LEGACY_BOOKMARK_PAGE_TYPE, currentPageType);
+  }
+
   public boolean haveMigratedLegacyBookmarksToMobileSync() {
     return perInstallationPrefs.getBoolean(
         Constants.PREF_MOBILE_SYNC_LEGACY_BOOKMARKS_MIGRATED, false);
   }
 
   public void setMigratedLegacyBookmarksToMobileSync() {
+    prefs.edit().remove(LEGACY_BOOKMARK_PAGE_TYPE).apply();
     perInstallationPrefs.edit()
         .putBoolean(Constants.PREF_MOBILE_SYNC_LEGACY_BOOKMARKS_MIGRATED, true)
         .apply();
