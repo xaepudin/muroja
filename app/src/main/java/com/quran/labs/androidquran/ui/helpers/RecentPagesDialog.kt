@@ -81,7 +81,11 @@ object RecentPagesDialog {
       val items = recents.map { recent ->
         val suraName = quranDisplayData.getSuraNameFromPage(activity, recent.page, true)
         val juz = quranInfo.getJuzFromPage(recent.page)
-        val pageDesc = activity.getString(R.string.page_description, recent.page, juz)
+        val pageDesc = activity.getString(
+          R.string.page_description,
+          QuranUtils.getLocalizedNumber(recent.page),
+          QuranUtils.getLocalizedNumber(juz)
+        )
         val tsMillis = recent.timestamp.toEpochMilliseconds()
         val timeText = if (tsMillis > 0L) {
           DateUtils.getRelativeTimeSpanString(

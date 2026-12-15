@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -287,7 +288,8 @@ fun AddHifzEntrySheet(
     }
   }
 
-  val allJuz = remember(context, quranInfo) {
+  val resources = LocalResources.current
+  val allJuz = remember(context, resources, quranInfo) {
     (1..30).map { juz ->
       val bounds = resolveJuzBounds(quranInfo, juz)
       val startSuraName = quranDisplayData.getSuraName(context, bounds.start.sura, false)
@@ -297,7 +299,7 @@ fun AddHifzEntrySheet(
       } else {
         "$startSuraName – $endSuraName"
       }
-      Triple(bounds, context.getString(R.string.hifz_juz_title, juz), suraSpan)
+      Triple(bounds, resources.getString(R.string.hifz_juz_title, juz), suraSpan)
     }
   }
 

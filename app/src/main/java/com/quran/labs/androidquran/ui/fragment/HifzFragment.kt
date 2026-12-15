@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -124,6 +125,7 @@ class HifzFragment : Fragment() {
   @Composable
   private fun HifzTabContent() {
     val context = LocalContext.current
+    val localResources = LocalResources.current
     val scope = rememberCoroutineScope()
     val entries by hifzEntryDao.entriesFlow().collectAsState(initial = emptyList())
     val now = System.currentTimeMillis()
@@ -171,7 +173,7 @@ class HifzFragment : Fragment() {
               val count = StarterPacks.importStarterHifzTargets(context, quranInfo, hifzEntryDao)
               Toast.makeText(
                 context,
-                context.getString(R.string.starter_hifz_imported, count),
+                localResources.getString(R.string.starter_hifz_imported, count),
                 Toast.LENGTH_SHORT
               ).show()
             }
@@ -340,7 +342,7 @@ class HifzFragment : Fragment() {
                       hifzEntryDao.deleteEntry(entry.id)
                       Toast.makeText(
                         context,
-                        context.getString(R.string.hifz_entry_removed, entry.title),
+                        localResources.getString(R.string.hifz_entry_removed, entry.title),
                         Toast.LENGTH_SHORT
                       ).show()
                     }
@@ -389,7 +391,7 @@ class HifzFragment : Fragment() {
             )
             Toast.makeText(
               context,
-              context.getString(R.string.hifz_entry_added, draft.title),
+              localResources.getString(R.string.hifz_entry_added, draft.title),
               Toast.LENGTH_SHORT
             ).show()
           }
@@ -406,7 +408,7 @@ class HifzFragment : Fragment() {
             hifzEntryDao.logReview(entry.id, strength)
             Toast.makeText(
               context,
-              context.getString(R.string.hifz_entry_review_saved, entry.title),
+              localResources.getString(R.string.hifz_entry_review_saved, entry.title),
               Toast.LENGTH_SHORT
             ).show()
           }
@@ -419,7 +421,7 @@ class HifzFragment : Fragment() {
             hifzEntryDao.deleteEntry(entry.id)
             Toast.makeText(
               context,
-              context.getString(R.string.hifz_entry_removed, entry.title),
+              localResources.getString(R.string.hifz_entry_removed, entry.title),
               Toast.LENGTH_SHORT
             ).show()
           }
