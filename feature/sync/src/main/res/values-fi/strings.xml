@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">Ota Koraanisi mukaan minne ikinä menetkin</string>
   <string name="quran_sync_entry_subtitle">Synkronoi matkasi Koraani-sovelluksessa, Quran.comissa ja muissa yhdistetyissä sovelluksissa.</string>
   <string name="quran_sync_footnote">Ilmainen tili Quran Foundationilta, Quran.comin takana olevalta voittoa tavoittelemattomalta järjestöltä</string>
+  <string name="quran_sync_reminder_collection_created">Kokoelma luotu</string>
+  <string name="quran_sync_reminder_subtitle">Kirjaudu sisään, niin näet sen Quran.comissa ja kaikilla laitteillasi.</string>
+  <string name="quran_sync_reminder_sign_in">Kirjaudu sisään</string>
   <string name="quran_sync_action_error">Synkronointia ei voi päivittää juuri nyt.</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">Hylkää</string>
   <string name="quran_sync_account_title">Tili ja synkronointi</string>
   <string name="quran_sync_activity_title">Synkronointitoiminta</string>
   <string name="quran_sync_activity_footer">Viimeiset %s synkronointia tällä laitteella.</string>
@@ -130,4 +132,13 @@
   <string name="quran_welcome_not_now">Ei nyt</string>
   <string name="quran_welcome_orbit_phone">Puhelin</string>
   <string name="quran_welcome_orbit_tablet">Tabletti</string>
+  <string name="quran_sync_diagnostics">Synkronoinnin diagnostiikka</string>
+  <string name="quran_sync_report_summary">Tarkista viimeisimmät synkronointitulokset ja sovelluksen tiedot. Mitään ei lähetetä automaattisesti.</string>
+  <string name="quran_sync_review_report">Tarkista raportti</string>
+  <string name="quran_sync_share_report">Jaa raportti</string>
+  <string name="quran_sync_review_recording">Tarkista yksityinen tallenne</string>
+  <string name="quran_sync_record_help">Tallenne voi sisältää muistiinpanosi, kirjanmerkkisi, nimesi, sähköpostiosoitteesi ja muita arkaluonteisia tietoja. Jaa se vain luotettavalle henkilölle. Jos käynnistät sovelluksen uudelleen, tallennus jatkuu jäljellä olevan ajan, mutta aiemmat tapahtumat menetetään.</string>
+  <string name="quran_sync_record_start">Tallenna synkronointia 15 minuuttia</string>
+  <string name="quran_sync_record_stop">Lopeta tallennus</string>
+  <string name="quran_sync_record_delete">Poista tallenne</string>
 </resources>

@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">Ta med din Koran vart du än går</string>
   <string name="quran_sync_entry_subtitle">Synkronisera din resa i Koranen-appen, på Quran.com och i andra anslutna appar.</string>
   <string name="quran_sync_footnote">Ett gratiskonto från Quran Foundation, den ideella organisationen bakom Quran.com</string>
+  <string name="quran_sync_reminder_collection_created">Samlingen har skapats</string>
+  <string name="quran_sync_reminder_subtitle">Logga in för att se den på Quran.com och alla dina enheter.</string>
+  <string name="quran_sync_reminder_sign_in">Logga in</string>
   <string name="quran_sync_action_error">Det går inte att uppdatera synkroniseringen just nu.</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">Avvisa</string>
   <string name="quran_sync_account_title">Konto och synkronisering</string>
   <string name="quran_sync_activity_title">Synkroniseringsaktivitet</string>
   <string name="quran_sync_activity_footer">De senaste %s synkroniseringarna på den här enheten.</string>
@@ -130,4 +132,13 @@
   <string name="quran_welcome_not_now">Inte nu</string>
   <string name="quran_welcome_orbit_phone">Telefon</string>
   <string name="quran_welcome_orbit_tablet">Surfplatta</string>
+  <string name="quran_sync_diagnostics">Synkroniseringsdiagnostik</string>
+  <string name="quran_sync_report_summary">Granska de senaste synkroniseringsresultaten och appinformationen. Inget skickas automatiskt.</string>
+  <string name="quran_sync_review_report">Granska rapport</string>
+  <string name="quran_sync_share_report">Dela rapport</string>
+  <string name="quran_sync_review_recording">Granska privat inspelning</string>
+  <string name="quran_sync_record_help">Inspelningen kan innehålla dina anteckningar, bokmärken, namn, e-postadress och andra känsliga uppgifter. Dela den bara med någon du litar på. Om du startar om appen fortsätter inspelningen under den återstående tiden, men tidigare händelser går förlorade.</string>
+  <string name="quran_sync_record_start">Spela in synkronisering i 15 minuter</string>
+  <string name="quran_sync_record_stop">Stoppa inspelning</string>
+  <string name="quran_sync_record_delete">Ta bort inspelning</string>
 </resources>

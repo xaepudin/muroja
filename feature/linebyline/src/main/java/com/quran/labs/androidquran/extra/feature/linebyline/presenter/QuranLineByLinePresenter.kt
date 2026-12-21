@@ -956,7 +956,11 @@ class QuranLineByLinePresenter @Inject constructor(
     }
     val rowBytes = alphaBitmap.rowBytes
     val byteBuffer = ByteBuffer.wrap(bufferBytes, 0, rowBytes * h)
-    alphaBitmap.copyPixelsToBuffer(byteBuffer)
+    try {
+      alphaBitmap.copyPixelsToBuffer(byteBuffer)
+    } catch (_: RuntimeException) {
+      return profile
+    }
     val yStart = (h * 0.28f).toInt().coerceIn(0, h - 1)
     val yEnd = (h * 0.75f).toInt().coerceIn(yStart + 1, h)
     var y = yStart

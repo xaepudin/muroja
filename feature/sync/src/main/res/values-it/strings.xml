@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">Porta il tuo Corano ovunque tu vada</string>
   <string name="quran_sync_entry_subtitle">Sincronizza il tuo percorso nell\'app Corano, su Quran.com e in altre app collegate.</string>
   <string name="quran_sync_footnote">Un account gratuito di Quran Foundation, l\'organizzazione no profit dietro Quran.com</string>
+  <string name="quran_sync_reminder_collection_created">Raccolta creata</string>
+  <string name="quran_sync_reminder_subtitle">Accedi per vederla su Quran.com e su tutti i tuoi dispositivi.</string>
+  <string name="quran_sync_reminder_sign_in">Accedi</string>
   <string name="quran_sync_action_error">Al momento non è possibile aggiornare la sincronizzazione.</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">Ignora</string>
   <string name="quran_sync_account_title">Account e sincronizzazione</string>
   <string name="quran_sync_activity_title">Attività di sincronizzazione</string>
   <string name="quran_sync_activity_footer">Le ultime %s sincronizzazioni su questo dispositivo.</string>
@@ -138,4 +140,13 @@
   <string name="quran_welcome_not_now">Non ora</string>
   <string name="quran_welcome_orbit_phone">Telefono</string>
   <string name="quran_welcome_orbit_tablet">Tablet</string>
+  <string name="quran_sync_diagnostics">Diagnostica della sincronizzazione</string>
+  <string name="quran_sync_report_summary">Controlla gli ultimi risultati della sincronizzazione e i dettagli dell’app. Non viene inviato nulla automaticamente.</string>
+  <string name="quran_sync_review_report">Esamina il report</string>
+  <string name="quran_sync_share_report">Condividi il report</string>
+  <string name="quran_sync_review_recording">Controlla il registro privato</string>
+  <string name="quran_sync_record_help">Il registro può contenere note, segnalibri, nome, email e altri dati sensibili. Condividilo solo con una persona di fiducia. Se riavvii l’app, la registrazione riprende per il tempo rimanente, ma gli eventi precedenti vanno persi.</string>
+  <string name="quran_sync_record_start">Registra la sincronizzazione per 15 minuti</string>
+  <string name="quran_sync_record_stop">Interrompi registrazione</string>
+  <string name="quran_sync_record_delete">Elimina registrazione</string>
 </resources>

@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">যেখানেই যান, আপনার কুরআন সঙ্গে রাখুন</string>
   <string name="quran_sync_entry_subtitle">কুরআন অ্যাপ, Quran.com এবং অন্যান্য সংযুক্ত অ্যাপে আপনার যাত্রা সিঙ্ক করুন।</string>
   <string name="quran_sync_footnote">Quran.com-এর পেছনের অলাভজনক প্রতিষ্ঠান Quran Foundation-এর একটি বিনামূল্যের অ্যাকাউন্ট</string>
+  <string name="quran_sync_reminder_collection_created">কালেকশন তৈরি হয়েছে</string>
+  <string name="quran_sync_reminder_subtitle">Quran.com এবং আপনার সব ডিভাইসে এটি দেখতে সাইন ইন করুন।</string>
+  <string name="quran_sync_reminder_sign_in">সাইন ইন করুন</string>
   <string name="quran_sync_action_error">এই মুহূর্তে সিঙ্ক আপডেট করা যাচ্ছে না।</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">বাতিল</string>
   <string name="quran_sync_account_title">অ্যাকাউন্ট ও সিঙ্ক</string>
   <string name="quran_sync_activity_title">সিঙ্ক কার্যকলাপ</string>
   <string name="quran_sync_activity_footer">এই ডিভাইসে শেষ %sটি সিঙ্ক।</string>
@@ -130,4 +132,13 @@
   <string name="quran_welcome_not_now">এখন নয়</string>
   <string name="quran_welcome_orbit_phone">ফোন</string>
   <string name="quran_welcome_orbit_tablet">ট্যাবলেট</string>
+  <string name="quran_sync_diagnostics">সিঙ্কের সমস্যা নির্ণয়</string>
+  <string name="quran_sync_report_summary">সাম্প্রতিক সিঙ্কের ফলাফল ও অ্যাপের তথ্য দেখুন। স্বয়ংক্রিয়ভাবে কিছু পাঠানো হয় না।</string>
+  <string name="quran_sync_review_report">রিপোর্ট দেখুন</string>
+  <string name="quran_sync_share_report">রিপোর্ট শেয়ার করুন</string>
+  <string name="quran_sync_review_recording">ব্যক্তিগত রেকর্ডিং পর্যালোচনা করুন</string>
+  <string name="quran_sync_record_help">এতে আপনার নোট, বুকমার্ক, নাম, ইমেইল ও অন্যান্য সংবেদনশীল তথ্য রেকর্ড হতে পারে। শুধু বিশ্বস্ত কারও সঙ্গে শেয়ার করুন। অ্যাপটি আবার চালু করলে বাকি সময়ের জন্য রেকর্ডিং চলবে, তবে আগের ঘটনাগুলো মুছে যাবে।</string>
+  <string name="quran_sync_record_start">১৫ মিনিট সিঙ্ক রেকর্ড করুন</string>
+  <string name="quran_sync_record_stop">রেকর্ডিং বন্ধ করুন</string>
+  <string name="quran_sync_record_delete">রেকর্ডিং মুছুন</string>
 </resources>
