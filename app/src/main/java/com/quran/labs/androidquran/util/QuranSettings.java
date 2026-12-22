@@ -17,6 +17,7 @@ import com.quran.labs.androidquran.R;
 import com.quran.labs.androidquran.data.Constants;
 import com.quran.labs.androidquran.data.HafizCoverStyle;
 import com.quran.labs.androidquran.data.HafizModeType;
+import com.quran.labs.androidquran.data.HafizPracticeMode;
 import com.quran.labs.androidquran.data.HafizRevealStyle;
 import com.quran.labs.androidquran.service.QuranDownloadService;
 import com.quran.mobile.feature.pagetheme.PageTheme;
@@ -307,7 +308,7 @@ public class QuranSettings implements PageThemeSettings {
   }
 
   public float getHafizBarXFraction() {
-    return prefs.getFloat(PREF_HAFIZ_BAR_X_FRACTION, 0.5f);
+    return prefs.getFloat(PREF_HAFIZ_BAR_X_FRACTION, 1.0f);
   }
 
   public float getHafizBarYFraction() {
@@ -417,7 +418,50 @@ public class QuranSettings implements PageThemeSettings {
     prefs.edit().putBoolean(Constants.PREF_HAFIZ_MODE, enabled).apply();
   }
 
+  public HafizPracticeMode getHafizPracticeMode() {
+    return HafizPracticeMode.fromKey(
+        prefs.getString(Constants.PREF_HAFIZ_PRACTICE_MODE, HafizPracticeMode.MURAJAAH.getKey()));
+  }
+
+  public void setHafizPracticeMode(HafizPracticeMode mode) {
+    prefs.edit().putString(Constants.PREF_HAFIZ_PRACTICE_MODE, mode.getKey()).apply();
+  }
+
+  /**
+   * Copies the locked visual and gesture rules of [source] into Custom preferences and activates
+   * [HafizPracticeMode.CUSTOM] so users can tweak starting from a familiar preset.
+   */
+  public void seedCustomFromPracticeMode(HafizPracticeMode source) {
+    final HafizModeType modeType = source.getBoundModeType();
+    final String shortKey = modeType == HafizModeType.PAGE
+        ? Constants.PREF_HAFIZ_PAGE_SHORT_PRESS_STYLE
+        : Constants.PREF_HAFIZ_AYAH_SHORT_PRESS_STYLE;
+    final String longKey = modeType == HafizModeType.PAGE
+        ? Constants.PREF_HAFIZ_PAGE_LONG_PRESS_STYLE
+        : Constants.PREF_HAFIZ_AYAH_LONG_PRESS_STYLE;
+    final int openingWords = source.getAllowFirstWords() ? getHafizFirstWordsCount() : 0;
+    prefs.edit()
+        .putString(Constants.PREF_HAFIZ_MODE_TYPE, modeType.getKey())
+        .putString(Constants.PREF_HAFIZ_COVER_STYLE, source.getBoundCoverStyle().getKey())
+        .putBoolean(Constants.PREF_HAFIZ_SHOW_AYAH_NUMBERS, source.getBoundShowAyahNumbers())
+        .putBoolean(Constants.PREF_HAFIZ_SWIPE_ENABLED, source.getBoundSwipeEnabled())
+        .putString(shortKey, source.getBoundShortPressStyle().getKey())
+        .putString(longKey, source.getBoundLongPressStyle().getKey())
+        .putInt(firstWordsKeyForMode(HafizPracticeMode.CUSTOM), openingWords)
+        .putInt(Constants.PREF_HAFIZ_FIRST_WORDS_COUNT, openingWords)
+        .putString(Constants.PREF_HAFIZ_PRACTICE_MODE, HafizPracticeMode.CUSTOM.getKey())
+        .apply();
+  }
+
+  private String firstWordsKeyForMode(HafizPracticeMode mode) {
+    return Constants.PREF_HAFIZ_FIRST_WORDS_COUNT + "_" + mode.getKey();
+  }
+
   public String getHafizModeType() {
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.isCustom()) {
+      return practice.getBoundModeType().getKey();
+    }
     return prefs.getString(Constants.PREF_HAFIZ_MODE_TYPE, HafizModeType.PAGE.getKey());
   }
 
@@ -426,10 +470,18 @@ public class QuranSettings implements PageThemeSettings {
   }
 
   public boolean isHafizShowAyahNumbers() {
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.isCustom()) {
+      return practice.getBoundShowAyahNumbers();
+    }
     return prefs.getBoolean(Constants.PREF_HAFIZ_SHOW_AYAH_NUMBERS, true);
   }
 
   public boolean isHafizSwipeEnabled() {
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.isCustom()) {
+      return practice.getBoundSwipeEnabled();
+    }
     return prefs.getBoolean(Constants.PREF_HAFIZ_SWIPE_ENABLED, true);
   }
 
@@ -446,11 +498,26 @@ public class QuranSettings implements PageThemeSettings {
   }
 
   public int getHafizFirstWordsCount() {
-    return prefs.getInt(Constants.PREF_HAFIZ_FIRST_WORDS_COUNT, 0);
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.getAllowFirstWords()) {
+      return 0;
+    }
+    final String modeKey = firstWordsKeyForMode(practice);
+    if (prefs.contains(modeKey)) {
+      return prefs.getInt(modeKey, practice.getDefaultFirstWords());
+    }
+    return practice.getDefaultFirstWords();
   }
 
   public void setHafizFirstWordsCount(int count) {
-    prefs.edit().putInt(Constants.PREF_HAFIZ_FIRST_WORDS_COUNT, count).apply();
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.getAllowFirstWords()) {
+      return;
+    }
+    prefs.edit()
+        .putInt(firstWordsKeyForMode(practice), count)
+        .putInt(Constants.PREF_HAFIZ_FIRST_WORDS_COUNT, count)
+        .apply();
   }
 
   public void setHafizShowAyahNumbers(boolean showAyahNumbers) {
@@ -458,10 +525,18 @@ public class QuranSettings implements PageThemeSettings {
   }
 
   public String getHafizLongPressStyle() {
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.isCustom()) {
+      return practice.getBoundLongPressStyle().getKey();
+    }
     return getHafizLongPressStyleForMode(HafizModeType.fromKey(getHafizModeType()));
   }
 
   public String getHafizLongPressStyleForMode(HafizModeType mode) {
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.isCustom()) {
+      return practice.getBoundLongPressStyle().getKey();
+    }
     final String key = mode == HafizModeType.PAGE
         ? Constants.PREF_HAFIZ_PAGE_LONG_PRESS_STYLE
         : Constants.PREF_HAFIZ_AYAH_LONG_PRESS_STYLE;
@@ -491,10 +566,18 @@ public class QuranSettings implements PageThemeSettings {
   }
 
   public String getHafizShortPressStyle() {
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.isCustom()) {
+      return practice.getBoundShortPressStyle().getKey();
+    }
     return getHafizShortPressStyleForMode(HafizModeType.fromKey(getHafizModeType()));
   }
 
   public String getHafizShortPressStyleForMode(HafizModeType mode) {
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.isCustom()) {
+      return practice.getBoundShortPressStyle().getKey();
+    }
     final String key = mode == HafizModeType.PAGE
         ? Constants.PREF_HAFIZ_PAGE_SHORT_PRESS_STYLE
         : Constants.PREF_HAFIZ_AYAH_SHORT_PRESS_STYLE;
@@ -516,6 +599,10 @@ public class QuranSettings implements PageThemeSettings {
   }
 
   public String getHafizCoverStyle() {
+    final HafizPracticeMode practice = getHafizPracticeMode();
+    if (!practice.isCustom()) {
+      return practice.getBoundCoverStyle().getKey();
+    }
     return prefs.getString(Constants.PREF_HAFIZ_COVER_STYLE, HafizCoverStyle.BLANK.getKey());
   }
 

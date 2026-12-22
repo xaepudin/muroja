@@ -9,5 +9,14 @@ enum class HafizPageAction {
   HIDE_ALL,
 
   /** Reveal only the first word of every ayah on the page. */
-  REVEAL_FIRST_WORD
+  REVEAL_FIRST_WORD,
+
+  /** Reveal the next hidden word on the page. */
+  STEP_NEXT_WORD,
+
+  /** Reveal the next hidden ayah on the page. */
+  STEP_NEXT_AYAH,
+
+  /** Undo the last revealed word/ayah step on the page. */
+  STEP_UNDO
 }

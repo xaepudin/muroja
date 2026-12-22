@@ -4,8 +4,8 @@ import com.quran.data.model.SuraAyah
 import com.quran.data.model.highlight.HighlightColor
 
 /**
- * A user-created collection of ayah ranges. Collections unify named lists, tags, and optional
- * mushaf page highlights when [color] is set and [showOnPage] is enabled.
+ * A user-created collection of ayah ranges. Collections unify named lists, tags, Daily Wird
+ * checklists, and optional mushaf page highlights when [color] is set and [showOnPage] is enabled.
  */
 data class AyahCollection(
   val id: Long,
@@ -13,7 +13,9 @@ data class AyahCollection(
   val entryCount: Int,
   val note: String = "",
   val color: HighlightColor? = null,
-  val showOnPage: Boolean = false
+  val showOnPage: Boolean = false,
+  val pinned: Boolean = false,
+  val isWird: Boolean = false
 )
 
 /**
@@ -29,7 +31,8 @@ data class AyahCollectionEntry(
   val endSura: Int,
   val endAyah: Int,
   val position: Int,
-  val note: String = ""
+  val note: String = "",
+  val targetCount: Int = 1
 ) {
   val start: SuraAyah
     get() = SuraAyah(startSura, startAyah)

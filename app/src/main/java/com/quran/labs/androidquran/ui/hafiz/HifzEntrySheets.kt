@@ -5,8 +5,6 @@ package com.quran.labs.androidquran.ui.hafiz
 import android.content.Context
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.compose.ui.platform.ComposeView
-import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +12,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,7 +49,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,23 +61,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
 import com.quran.labs.androidquran.R
+import com.quran.labs.androidquran.ayahsearch.LafziSearchRepository
 import com.quran.labs.androidquran.common.ui.core.QuranIcons
+import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.mobile.collection.model.HifzEntry
 import com.quran.mobile.collection.model.HifzPageStatus
 import com.quran.mobile.collection.model.HifzTargetType
+import com.quran.mobile.collection.model.HifzWeakAyah
+import com.quran.mobile.collection.model.WeakAyahTag
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
 import kotlin.math.max
 
 data class NewHifzTargetDraft(
@@ -86,7 +101,8 @@ data class NewHifzTargetDraft(
   val startPage: Int,
   val endPage: Int,
   val status: HifzPageStatus,
-  val note: String
+  val note: String,
+  val dailyGoalPages: Double = 0.0
 )
 
 data class JuzBounds(
@@ -160,16 +176,7 @@ fun formatHifzEntryScope(
       context.getString(R.string.hifz_surah_scope, entry.start.sura, ayahs, pagesText)
     }
 
-    HifzTargetType.JUZ -> {
-      val startSuraName = quranDisplayData.getSuraName(context, entry.start.sura, false)
-      val endSuraName = quranDisplayData.getSuraName(context, entry.end.sura, false)
-      if (entry.start.sura == entry.end.sura) {
-        "$pagesText · $startSuraName"
-      } else {
-        "$pagesText · $startSuraName – $endSuraName"
-      }
-    }
-
+    HifzTargetType.JUZ,
     HifzTargetType.PAGE -> {
       val startSuraName = quranDisplayData.getSuraName(context, entry.start.sura, false)
       val endSuraName = quranDisplayData.getSuraName(context, entry.end.sura, false)
@@ -228,6 +235,23 @@ fun formatHifzEntryStatus(
   }
 }
 
+fun formatNextIntervalCaption(context: Context, days: Int): String {
+  return if (days <= 1) {
+    context.getString(R.string.hifz_next_review_tomorrow)
+  } else {
+    context.getString(R.string.hifz_next_review_in_days, days)
+  }
+}
+
+fun formatWeakTagLabel(context: Context, tag: WeakAyahTag): String = when (tag) {
+  WeakAyahTag.GENERAL -> context.getString(R.string.hifz_weak_tag_general)
+  WeakAyahTag.WORD_SLIP -> context.getString(R.string.hifz_weak_tag_word_slip)
+  WeakAyahTag.TRANSITION -> context.getString(R.string.hifz_weak_tag_transition)
+  WeakAyahTag.MUTASHABIHAT -> context.getString(R.string.hifz_weak_tag_mutashabihat)
+  WeakAyahTag.TAJWID -> context.getString(R.string.hifz_weak_tag_tajwid)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddHifzEntrySheet(
   quranInfo: QuranInfo,
@@ -236,21 +260,16 @@ fun AddHifzEntrySheet(
   onConfirm: (NewHifzTargetDraft) -> Unit,
   initialTargetType: HifzTargetType = HifzTargetType.SURAH,
   initialStart: SuraAyah? = null,
-  initialEnd: SuraAyah? = null
+  initialEnd: SuraAyah? = null,
+  lafziSearchRepository: LafziSearchRepository? = null
 ) {
   val context = LocalContext.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val scope = rememberCoroutineScope()
   val totalPages = quranInfo.numberOfPages
 
-  val resolvedStart = initialStart?.let { s ->
-    val e = initialEnd ?: s
-    minOf(s, e)
-  }
-  val resolvedEnd = initialStart?.let { s ->
-    val e = initialEnd ?: s
-    maxOf(s, e)
-  }
+  val resolvedStart = initialStart?.let { s -> minOf(s, initialEnd ?: s) }
+  val resolvedEnd = initialStart?.let { s -> maxOf(s, initialEnd ?: s) }
   val initialPage = resolvedStart?.let { quranInfo.getPageFromSuraAyah(it.sura, it.ayah) } ?: 1
   val initialJuz = resolvedStart?.let {
     quranInfo.getJuzForDisplayFromPage(initialPage).coerceIn(1, 30)
@@ -277,6 +296,7 @@ fun AddHifzEntrySheet(
   var customTitle by remember { mutableStateOf("") }
   var noteText by remember { mutableStateOf("") }
   var initialStatus by remember { mutableStateOf(HifzPageStatus.LEARNING) }
+  var dailyGoalPages by remember { mutableDoubleStateOf(0.0) }
 
   val allSuras = remember(context) {
     (1..114).map { sura ->
@@ -306,7 +326,7 @@ fun AddHifzEntrySheet(
   val draft = remember(
     targetType, selectedSura, selectedJuz, fromPageText, toPageText,
     startSura, startAyahText, endSura, endAyahText,
-    customTitle, noteText, initialStatus
+    customTitle, noteText, initialStatus, dailyGoalPages
   ) {
     buildDraft(
       context = context,
@@ -323,8 +343,25 @@ fun AddHifzEntrySheet(
       endAyahText = endAyahText,
       customTitle = customTitle,
       noteText = noteText,
-      status = initialStatus
+      status = initialStatus,
+      dailyGoalPages = dailyGoalPages
     )
+  }
+
+  var arabicPreview by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(draft?.start, lafziSearchRepository) {
+    val start = draft?.start
+    val repo = lafziSearchRepository
+    if (start == null || repo == null) {
+      arabicPreview = null
+    } else {
+      arabicPreview = withContext(Dispatchers.IO) {
+        runCatching {
+          val id = quranInfo.getAyahId(start.sura, start.ayah)
+          repo.ayahs(listOf(id)).firstOrNull()?.text?.trim()
+        }.getOrNull()
+      }
+    }
   }
 
   fun dismissSmoothly() {
@@ -372,7 +409,6 @@ fun AddHifzEntrySheet(
 
       Spacer(modifier = Modifier.height(6.dp))
 
-      // 4-way target selector: Surah | Juz | Page(s) | Custom Ayah
       LazyRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -423,6 +459,7 @@ fun AddHifzEntrySheet(
               )
             },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
           )
           Spacer(modifier = Modifier.height(8.dp))
@@ -438,7 +475,7 @@ fun AddHifzEntrySheet(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
               .fillMaxWidth()
-              .heightIn(max = 210.dp)
+              .heightIn(max = 200.dp)
           ) {
             LazyColumn {
               items(filtered, key = { it.first }) { (num, name, ayahs) ->
@@ -507,6 +544,7 @@ fun AddHifzEntrySheet(
               )
             },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
           )
           Spacer(modifier = Modifier.height(8.dp))
@@ -524,7 +562,7 @@ fun AddHifzEntrySheet(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
               .fillMaxWidth()
-              .heightIn(max = 210.dp)
+              .heightIn(max = 200.dp)
           ) {
             LazyColumn {
               items(filteredJuz, key = { it.first.juz }) { (bounds, title, suraSpan) ->
@@ -670,8 +708,8 @@ fun AddHifzEntrySheet(
       if (draft != null) {
         Spacer(modifier = Modifier.height(10.dp))
         Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f),
           modifier = Modifier.fillMaxWidth()
         ) {
           val previewEntry = HifzEntry(
@@ -687,16 +725,43 @@ fun AddHifzEntrySheet(
             reviewCount = 0,
             lastReviewedAt = 0L,
             nextReviewAt = 0L,
-            createdAt = 0L
+            createdAt = 0L,
+            dailyGoalPages = draft.dailyGoalPages
           )
-          Text(
-            text = "${draft.title} · ${formatHifzEntryScope(context, previewEntry, quranInfo, quranDisplayData)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-          )
+          val pageCount = (draft.endPage - draft.startPage + 1).coerceAtLeast(1)
+          val paceSuffix = if (dailyGoalPages > 0.0) {
+            val estDays = ceil(pageCount / dailyGoalPages).toInt().coerceAtLeast(1)
+            " · ${stringResource(R.string.hifz_pace_estimate, estDays)}"
+          } else {
+            ""
+          }
+          Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Text(
+              text = "${draft.title} · ${formatHifzEntryScope(context, previewEntry, quranInfo, quranDisplayData)}$paceSuffix",
+              style = MaterialTheme.typography.bodySmall,
+              fontWeight = FontWeight.Medium,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis
+            )
+            val previewVerse = arabicPreview
+            if (!previewVerse.isNullOrBlank()) {
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = previewVerse,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                  fontSize = 18.sp,
+                  lineHeight = 28.sp,
+                  textDirection = TextDirection.Rtl
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+              )
+            }
+          }
         }
       }
 
@@ -708,6 +773,7 @@ fun AddHifzEntrySheet(
         label = { Text(stringResource(R.string.hifz_custom_title_optional)) },
         placeholder = { Text(draft?.title.orEmpty()) },
         singleLine = true,
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
       )
 
@@ -718,10 +784,39 @@ fun AddHifzEntrySheet(
         onValueChange = { noteText = it },
         label = { Text(stringResource(R.string.hifz_note_optional)) },
         singleLine = true,
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
       )
 
       Spacer(modifier = Modifier.height(10.dp))
+
+      // Daily Pace Planner
+      Text(
+        text = stringResource(R.string.hifz_pace_label),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        val paces = listOf(
+          0.0 to R.string.hifz_pace_none,
+          0.5 to R.string.hifz_pace_half,
+          1.0 to R.string.hifz_pace_one,
+          2.0 to R.string.hifz_pace_two
+        )
+        paces.forEach { (paceValue, labelRes) ->
+          FilterChip(
+            selected = dailyGoalPages == paceValue,
+            onClick = { dailyGoalPages = paceValue },
+            label = { Text(stringResource(labelRes)) }
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -755,6 +850,7 @@ fun AddHifzEntrySheet(
           dismissSmoothly()
         },
         enabled = draft != null,
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
       ) {
         Text(stringResource(R.string.hifz_add_target))
@@ -775,6 +871,7 @@ class AddHifzEntrySheetWrapper(
   initialTargetType: HifzTargetType,
   initialStart: SuraAyah?,
   initialEnd: SuraAyah?,
+  lafziSearchRepository: LafziSearchRepository? = null,
   onConfirm: (NewHifzTargetDraft) -> Unit,
   private val onDismissed: () -> Unit
 ) : FrameLayout(context) {
@@ -783,6 +880,7 @@ class AddHifzEntrySheetWrapper(
 
   init {
     val composeView = ComposeView(context).apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
       setContent {
         QuranTheme(useDarkTheme = useDarkTheme) {
           AddHifzEntrySheet(
@@ -791,6 +889,7 @@ class AddHifzEntrySheetWrapper(
             initialTargetType = initialTargetType,
             initialStart = initialStart,
             initialEnd = initialEnd,
+            lafziSearchRepository = lafziSearchRepository,
             onDismiss = ::dispatchDismissOnce,
             onConfirm = onConfirm
           )
@@ -817,6 +916,7 @@ class AddHifzEntrySheetWrapper(
       initialTargetType: HifzTargetType,
       initialStart: SuraAyah? = null,
       initialEnd: SuraAyah? = null,
+      lafziSearchRepository: LafziSearchRepository? = null,
       onConfirm: (NewHifzTargetDraft) -> Unit,
       onDismissed: () -> Unit = {}
     ) {
@@ -829,6 +929,7 @@ class AddHifzEntrySheetWrapper(
         initialTargetType = initialTargetType,
         initialStart = initialStart,
         initialEnd = initialEnd,
+        lafziSearchRepository = lafziSearchRepository,
         onConfirm = onConfirm,
         onDismissed = {
           hostContainer.removeView(wrapper)
@@ -878,19 +979,21 @@ private fun SurahDropdownField(
         .matchParentSize()
         .clickable { expanded = true }
     )
-    DropdownMenu(
-      expanded = expanded,
-      onDismissRequest = { expanded = false },
-      modifier = Modifier.heightIn(max = 300.dp)
-    ) {
-      allSuras.forEach { (num, name, _) ->
-        DropdownMenuItem(
-          text = { Text("$num. $name") },
-          onClick = {
-            onSelected(num)
-            expanded = false
-          }
-        )
+    if (expanded) {
+      DropdownMenu(
+        expanded = true,
+        onDismissRequest = { expanded = false },
+        modifier = Modifier.heightIn(max = 300.dp)
+      ) {
+        allSuras.forEach { (num, name, _) ->
+          DropdownMenuItem(
+            text = { Text("$num. $name") },
+            onClick = {
+              onSelected(num)
+              expanded = false
+            }
+          )
+        }
       }
     }
   }
@@ -911,7 +1014,8 @@ private fun buildDraft(
   endAyahText: String,
   customTitle: String,
   noteText: String,
-  status: HifzPageStatus
+  status: HifzPageStatus,
+  dailyGoalPages: Double
 ): NewHifzTargetDraft? {
   val totalPages = quranInfo.numberOfPages
   return when (targetType) {
@@ -931,7 +1035,8 @@ private fun buildDraft(
         startPage = pStart,
         endPage = pEnd,
         status = status,
-        note = noteText.trim()
+        note = noteText.trim(),
+        dailyGoalPages = dailyGoalPages
       )
     }
 
@@ -946,7 +1051,8 @@ private fun buildDraft(
         startPage = bounds.startPage,
         endPage = bounds.endPage,
         status = status,
-        note = noteText.trim()
+        note = noteText.trim(),
+        dailyGoalPages = dailyGoalPages
       )
     }
 
@@ -970,7 +1076,8 @@ private fun buildDraft(
         startPage = pStart,
         endPage = pEnd,
         status = status,
-        note = noteText.trim()
+        note = noteText.trim(),
+        dailyGoalPages = dailyGoalPages
       )
     }
 
@@ -1006,7 +1113,8 @@ private fun buildDraft(
         startPage = minOf(pStart, pEnd),
         endPage = maxOf(pStart, pEnd),
         status = status,
-        note = noteText.trim()
+        note = noteText.trim(),
+        dailyGoalPages = dailyGoalPages
       )
     }
   }
@@ -1038,6 +1146,10 @@ fun HifzEntryReviewModal(
       }
     }
   }
+
+  val solidDays = remember(entry) { entry.previewNextIntervalDays(3) }
+  val hesitatedDays = remember(entry) { entry.previewNextIntervalDays(2) }
+  val needsWorkDays = remember(entry) { entry.previewNextIntervalDays(1) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -1079,7 +1191,7 @@ fun HifzEntryReviewModal(
             entry.isMemorized -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.onSecondaryContainer
           }
-          Surface(shape = RoundedCornerShape(10.dp), color = badgeBg) {
+          Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
             Text(
               text = formatHifzEntryStatus(context, entry),
               style = MaterialTheme.typography.labelSmall,
@@ -1103,15 +1215,15 @@ fun HifzEntryReviewModal(
       HifzReviewSectionHeader(stringResource(R.string.hifz_review_section_log))
       Spacer(modifier = Modifier.height(8.dp))
 
-      val solidDot = if (useDark) Color(0xFF81C784) else Color(0xFF2E7D32)
-      val hesitatedDot = if (useDark) Color(0xFFFFD54F) else Color(0xFFC79200)
-      val needsWorkDot = if (useDark) Color(0xFFEF9A9A) else Color(0xFFC62828)
+      val solidDot = if (useDark) Color(0xFF6FCF97) else Color(0xFF1F6F4A)
+      val hesitatedDot = if (useDark) Color(0xFFF5B971) else Color(0xFFB45309)
+      val needsWorkDot = if (useDark) Color(0xFFEF9A9A) else Color(0xFFB91C1C)
       val activeStrength = if (entry.isMemorized) entry.strength else null
 
       HifzReviewOptionCard(
         dotColor = solidDot,
         title = stringResource(R.string.hifz_review_solid_title),
-        subtitle = stringResource(R.string.hifz_review_solid_desc),
+        subtitle = formatNextIntervalCaption(context, solidDays),
         highlighted = activeStrength == 3,
         onClick = { closeSheet { onLogReview(3) } }
       )
@@ -1119,7 +1231,7 @@ fun HifzEntryReviewModal(
       HifzReviewOptionCard(
         dotColor = hesitatedDot,
         title = stringResource(R.string.hifz_review_hesitated_title),
-        subtitle = stringResource(R.string.hifz_review_hesitated_desc),
+        subtitle = formatNextIntervalCaption(context, hesitatedDays),
         highlighted = activeStrength == 2,
         onClick = { closeSheet { onLogReview(2) } }
       )
@@ -1127,7 +1239,7 @@ fun HifzEntryReviewModal(
       HifzReviewOptionCard(
         dotColor = needsWorkDot,
         title = stringResource(R.string.hifz_review_needs_work_title),
-        subtitle = stringResource(R.string.hifz_review_needs_work_desc),
+        subtitle = formatNextIntervalCaption(context, needsWorkDays),
         highlighted = activeStrength == 1,
         onClick = { closeSheet { onLogReview(1) } }
       )
@@ -1176,13 +1288,143 @@ fun HifzEntryReviewModal(
 }
 
 @Composable
+fun WeakAyahsModalSheet(
+  weakAyahs: List<HifzWeakAyah>,
+  quranInfo: QuranInfo,
+  quranDisplayData: QuranDisplayData,
+  onPracticeAyah: (SuraAyah, Int) -> Unit,
+  onResolveAyah: (HifzWeakAyah) -> Unit,
+  onDismiss: () -> Unit
+) {
+  val context = LocalContext.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val scope = rememberCoroutineScope()
+
+  fun closeSheet(afterClose: (() -> Unit)? = null) {
+    scope.launch {
+      try {
+        sheetState.hide()
+      } finally {
+        onDismiss()
+        afterClose?.invoke()
+      }
+    }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surface,
+    contentColor = MaterialTheme.colorScheme.onSurface
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = stringResource(R.string.hifz_weak_ayahs_title),
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = { closeSheet() }) {
+          Icon(
+            imageVector = QuranIcons.Close,
+            contentDescription = stringResource(R.string.hafiz_close),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+
+      if (weakAyahs.isEmpty()) {
+        Text(
+          text = stringResource(R.string.hifz_weak_ayahs_empty),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(vertical = 24.dp)
+        )
+      } else {
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyColumn(
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 420.dp)
+        ) {
+          items(weakAyahs, key = { it.id }) { weak ->
+            val suraName = quranDisplayData.getSuraName(context, weak.sura, false)
+            val page = quranInfo.getPageFromSuraAyah(weak.sura, weak.ayah)
+            val tagLabel = formatWeakTagLabel(context, weak.tag)
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.surface,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { closeSheet { onPracticeAyah(weak.suraAyah, page) } }
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "$suraName ${weak.sura}:${weak.ayah}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                  )
+                  Text(
+                    text = "$tagLabel · ${formatHifzPageRange(context, page, page)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                  if (weak.note.isNotBlank()) {
+                    Text(
+                      text = weak.note,
+                      style = MaterialTheme.typography.bodySmall,
+                      fontStyle = FontStyle.Italic,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                }
+                IconButton(onClick = { onResolveAyah(weak) }) {
+                  Icon(
+                    imageVector = QuranIcons.CheckCircle,
+                    contentDescription = stringResource(R.string.hifz_weak_ayah_resolved),
+                    tint = MaterialTheme.colorScheme.primary
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun EditHifzEntryDialog(
   entry: HifzEntry,
   onDismiss: () -> Unit,
-  onSave: (title: String, note: String) -> Unit
+  onSave: (title: String, note: String, dailyGoalPages: Double) -> Unit
 ) {
   var title by remember(entry.id) { mutableStateOf(entry.title) }
   var note by remember(entry.id) { mutableStateOf(entry.note) }
+  var dailyGoal by remember(entry.id) { mutableDoubleStateOf(entry.dailyGoalPages) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -1203,6 +1445,26 @@ fun EditHifzEntryDialog(
           maxLines = 3,
           modifier = Modifier.fillMaxWidth()
         )
+        Text(
+          text = stringResource(R.string.hifz_pace_label),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          val paces = listOf(
+            0.0 to R.string.hifz_pace_none,
+            0.5 to R.string.hifz_pace_half,
+            1.0 to R.string.hifz_pace_one,
+            2.0 to R.string.hifz_pace_two
+          )
+          paces.forEach { (value, labelRes) ->
+            FilterChip(
+              selected = dailyGoal == value,
+              onClick = { dailyGoal = value },
+              label = { Text(stringResource(labelRes)) }
+            )
+          }
+        }
       }
     },
     confirmButton = {
@@ -1210,7 +1472,7 @@ fun EditHifzEntryDialog(
         onClick = {
           val clean = title.trim()
           if (clean.isNotEmpty()) {
-            onSave(clean, note.trim())
+            onSave(clean, note.trim(), dailyGoal)
             onDismiss()
           }
         },
@@ -1230,8 +1492,8 @@ fun EditHifzEntryDialog(
 @Composable
 internal fun HifzReviewSectionHeader(text: String) {
   Text(
-    text = text.uppercase(),
-    style = MaterialTheme.typography.labelSmall,
+    text = text,
+    style = MaterialTheme.typography.labelLarge,
     fontWeight = FontWeight.SemiBold,
     color = MaterialTheme.colorScheme.onSurfaceVariant
   )

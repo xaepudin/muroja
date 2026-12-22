@@ -31,6 +31,7 @@ import android.os.Looper;
 import android.util.AttributeSet;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.widget.AppCompatImageView;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.DisplayCutoutCompat;
@@ -519,7 +520,7 @@ public class HighlightingImageView extends AppCompatImageView {
    * beginning of the page up to the pressed ayah.
    */
   public void revealHafizOnLongPress(int sura, int ayah, HafizRevealStyle style) {
-    if (!hafizModeEnabled) {
+    if (!hafizModeEnabled || style == HafizRevealStyle.NONE) {
       return;
     }
     if (style == HafizRevealStyle.PEEK) {
@@ -607,13 +608,24 @@ public class HighlightingImageView extends AppCompatImageView {
     stopHafizContinuousReveal();
 
     final boolean perPage = hafizPerPage;
+    int resolvedSura = sura;
+    int resolvedAyah = ayah;
     if (perPage) {
       final HafizPageIndex index = hafizPageIndex;
-      final HafizPageIndex.AyahEntry entry = index != null ? index.entry(sura, ayah) : null;
+      HafizPageIndex.AyahEntry entry = (index != null && sura > 0 && ayah > 0)
+          ? index.entry(sura, ayah)
+          : null;
+      if (entry == null && index != null && !index.getEntries().isEmpty()) {
+        entry = index.getEntries().get(index.getEntries().size() - 1);
+      }
       if (entry == null || entry.wordCount(hafizShowAyahNumbers) <= 0) {
         return;
       }
+      resolvedSura = entry.getSuraAyah().sura;
+      resolvedAyah = entry.getSuraAyah().ayah;
     }
+    final int targetSura = resolvedSura;
+    final int targetAyah = resolvedAyah;
 
     hafizContinuousRunnable = new Runnable() {
       @Override
@@ -623,12 +635,12 @@ public class HighlightingImageView extends AppCompatImageView {
           return;
         }
         boolean revealed = false;
-        final int totalWords = getHafizWordCount(sura, ayah);
-        if (totalWords > 0 && getHafizRevealedWords(sura, ayah) < totalWords) {
+        final int totalWords = getHafizWordCount(targetSura, targetAyah);
+        if (totalWords > 0 && getHafizRevealedWords(targetSura, targetAyah) < totalWords) {
           if (perPage) {
             revealNextHafizPageWord();
           } else {
-            revealNextHafizWord(sura, ayah);
+            revealNextHafizWord(targetSura, targetAyah);
           }
           revealed = true;
         }
@@ -719,13 +731,24 @@ public class HighlightingImageView extends AppCompatImageView {
     setHafizRevealedWords(sura, ayah, getHafizRevealedWords(sura, ayah) + 1);
   }
 
-  /** Reveals the next word of the page (per page mode). */
+  /** Reveals the next word of the page (supports both per-page and per-ayah modes). */
   public void revealNextHafizPageWord() {
-    if (!hafizModeEnabled || !hafizPerPage) {
+    if (!hafizModeEnabled) {
       return;
     }
     final HafizPageIndex index = hafizPageIndex;
     if (index == null) {
+      return;
+    }
+    if (!hafizPerPage) {
+      final List<HafizPageIndex.AyahEntry> entries = index.getEntries();
+      for (int i = 0; i < entries.size(); i++) {
+        final HafizPageIndex.AyahEntry entry = entries.get(i);
+        if (hafizHiddenAyahs.contains(entry.getKey())) {
+          revealNextHafizWord(entry.getSuraAyah().sura, entry.getSuraAyah().ayah);
+          return;
+        }
+      }
       return;
     }
     final List<HafizPageIndex.AyahEntry> entries = index.getEntries();
@@ -748,9 +771,9 @@ public class HighlightingImageView extends AppCompatImageView {
     }
   }
 
-  /** Reveals the next ayah of the page (per page mode). */
+  /** Reveals the next ayah of the page (supports both per-page and per-ayah modes). */
   public void revealNextHafizPageAyah() {
-    if (!hafizModeEnabled || !hafizPerPage) {
+    if (!hafizModeEnabled) {
       return;
     }
     clearHafizFirstWordsBaseline();
@@ -759,6 +782,17 @@ public class HighlightingImageView extends AppCompatImageView {
       return;
     }
     final List<HafizPageIndex.AyahEntry> entries = index.getEntries();
+    if (!hafizPerPage) {
+      for (int i = 0; i < entries.size(); i++) {
+        final HafizPageIndex.AyahEntry entry = entries.get(i);
+        if (hafizHiddenAyahs.remove(entry.getKey())) {
+          hafizRevealedWords.remove(entry.getKey());
+          invalidateHafizCovers();
+          return;
+        }
+      }
+      return;
+    }
     for (int i = 0; i < entries.size(); i++) {
       final HafizPageIndex.AyahEntry entry = entries.get(i);
       final int totalWords = entry.wordCount(hafizShowAyahNumbers);
@@ -776,9 +810,9 @@ public class HighlightingImageView extends AppCompatImageView {
     }
   }
 
-  /** Hides the last revealed ayah of the page (per page mode). */
+  /** Hides the last revealed ayah of the page (supports both per-page and per-ayah modes). */
   public void hidePreviousHafizPageAyah() {
-    if (!hafizModeEnabled || !hafizPerPage) {
+    if (!hafizModeEnabled) {
       return;
     }
     clearHafizFirstWordsBaseline();
@@ -786,8 +820,20 @@ public class HighlightingImageView extends AppCompatImageView {
     if (index == null) {
       return;
     }
-    int targetStart = -1;
     final List<HafizPageIndex.AyahEntry> entries = index.getEntries();
+    if (!hafizPerPage) {
+      for (int i = entries.size() - 1; i >= 0; i--) {
+        final HafizPageIndex.AyahEntry entry = entries.get(i);
+        if (!hafizHiddenAyahs.contains(entry.getKey())) {
+          hafizHiddenAyahs.add(entry.getKey());
+          hafizRevealedWords.remove(entry.getKey());
+          invalidateHafizCovers();
+          return;
+        }
+      }
+      return;
+    }
+    int targetStart = -1;
     for (int i = 0; i < entries.size(); i++) {
       final HafizPageIndex.AyahEntry entry = entries.get(i);
       final int totalWords = entry.wordCount(hafizShowAyahNumbers);
@@ -805,6 +851,42 @@ public class HighlightingImageView extends AppCompatImageView {
     if (targetStart >= 0) {
       hafizPageRevealedWords = targetStart;
       invalidateHafizCovers();
+    }
+  }
+
+  /**
+   * Returns the ayah currently being practiced: the last ayah with revealed words, or the first
+   * unrevealed ayah on the page if nothing has been revealed yet.
+   */
+  @Nullable
+  public SuraAyah getActiveHafizAyah() {
+    final HafizPageIndex index = hafizPageIndex;
+    if (!hafizModeEnabled || index == null || index.getEntries().isEmpty()) {
+      return null;
+    }
+    final List<HafizPageIndex.AyahEntry> entries = index.getEntries();
+    if (hafizPerPage) {
+      SuraAyah lastRevealed = null;
+      for (int i = 0; i < entries.size(); i++) {
+        final HafizPageIndex.AyahEntry entry = entries.get(i);
+        final int totalWords = entry.wordCount(hafizShowAyahNumbers);
+        if (totalWords <= 0) continue;
+        final int wordsBefore = entry.wordsBefore(hafizShowAyahNumbers);
+        final int revealedWords =
+            Math.max(0, Math.min(totalWords, hafizPageRevealedWords - wordsBefore));
+        if (revealedWords > 0) {
+          lastRevealed = entry.getSuraAyah();
+        }
+      }
+      return lastRevealed != null ? lastRevealed : entries.get(0).getSuraAyah();
+    } else {
+      for (int i = entries.size() - 1; i >= 0; i--) {
+        final HafizPageIndex.AyahEntry entry = entries.get(i);
+        if (!hafizHiddenAyahs.contains(entry.getKey())) {
+          return entry.getSuraAyah();
+        }
+      }
+      return entries.get(0).getSuraAyah();
     }
   }
 

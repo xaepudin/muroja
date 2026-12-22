@@ -1,14 +1,9 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.quran.labs.androidquran.ui.hafiz
 
 import android.content.Context
 import android.widget.FrameLayout
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,11 +13,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -45,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,34 +48,46 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.common.ui.core.QuranIcons
 import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.data.HafizCoverStyle
 import com.quran.labs.androidquran.data.HafizModeType
+import com.quran.labs.androidquran.data.HafizPracticeMode
 import com.quran.labs.androidquran.data.HafizRevealStyle
 import com.quran.labs.androidquran.util.QuranSettings
 import kotlinx.coroutines.launch
 
 /**
- * Compact, visual in-reader Hifz Options bottom sheet matching PageThemeSheet's aesthetic.
+ * Adaptive Compact 4-Mode Hifz Options Sheet.
  *
- * Uses miniature page-preview cards for Reveal Mode and Cover Style, 1-tap First-Words pills,
- * and a collapsible Gestures & Audio section so the mushaf stays visible above the sheet for
- * live preview.
+ * - 4 modes (`Muraja'ah`, `Learning`, `Exam`, `Custom`).
+ * - Outside `Custom`, visuals & gestures are locked to the active mode and summarized on 1 line
+ *   with a quick `Customize ↗` shortcut.
+ * - Inside `Custom`, clear visual preview cards and visual gesture tiles make every customizable
+ *   rule immediately understandable without wall-of-text clutter.
+ * - `Keep navigation bar` and `Show audio bar` remain independent of practice modes.
+ * - Syncs dialog window system bars so opening/closing never flashes the status/navigation bar.
  */
 class HafizOptionsSheetWrapper(
   context: Context,
@@ -92,6 +97,7 @@ class HafizOptionsSheetWrapper(
   private val onToggleAudioBar: (Boolean) -> Unit,
   private val onToggleKeepNavBar: (Boolean) -> Unit,
   private val onResetBarPosition: () -> Unit = {},
+  private val onExitHifzMode: () -> Unit = {},
   private val onUpdateSettings: ((QuranSettings) -> Unit) -> Unit,
   private val onDismissed: () -> Unit
 ) : FrameLayout(context) {
@@ -100,6 +106,7 @@ class HafizOptionsSheetWrapper(
 
   init {
     val composeView = ComposeView(context).apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
       setContent {
         HafizOptionsModalSheet()
       }
@@ -119,6 +126,7 @@ class HafizOptionsSheetWrapper(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val useDark = isSystemInDarkTheme() || quranSettings.isNightMode
+    var keepNavBarForWindow by remember { mutableStateOf(quranSettings.isHafizKeepNavigationBarVisible) }
 
     QuranTheme(useDarkTheme = useDark) {
       ModalBottomSheet(
@@ -126,8 +134,11 @@ class HafizOptionsSheetWrapper(
         sheetState = sheetState,
         scrimColor = Color.Transparent
       ) {
+        SyncImmersiveSheetWindow(keepNavBar = keepNavBarForWindow)
+
         HafizOptionsContent(
-          isDarkPaper = quranSettings.isNightMode,
+          useDark = useDark,
+          onKeepNavBarStateChanged = { keepNavBarForWindow = it },
           onClose = {
             scope.launch {
               sheetState.hide()
@@ -139,24 +150,40 @@ class HafizOptionsSheetWrapper(
     }
   }
 
-  @OptIn(ExperimentalLayoutApi::class)
+  @Composable
+  private fun SyncImmersiveSheetWindow(keepNavBar: Boolean) {
+    val view = LocalView.current
+    SideEffect {
+      val dialogWindow = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+      val controller = WindowCompat.getInsetsController(dialogWindow, view)
+      controller.systemBarsBehavior =
+        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      if (keepNavBar) {
+        controller.hide(WindowInsetsCompat.Type.statusBars())
+        controller.show(WindowInsetsCompat.Type.navigationBars())
+      } else {
+        controller.hide(
+          WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+        )
+      }
+    }
+  }
+
   @Composable
   private fun HafizOptionsContent(
-    isDarkPaper: Boolean,
+    useDark: Boolean,
+    onKeepNavBarStateChanged: (Boolean) -> Unit,
     onClose: () -> Unit
   ) {
+    var practiceMode by remember { mutableStateOf(quranSettings.hafizPracticeMode) }
     var modeType by remember { mutableStateOf(HafizModeType.fromKey(quranSettings.hafizModeType)) }
     var coverStyle by remember { mutableStateOf(HafizCoverStyle.fromKey(quranSettings.hafizCoverStyle)) }
-    var firstWordsCount by remember {
-      mutableIntStateOf(quranSettings.hafizFirstWordsCount.coerceIn(0, MAX_FIRST_WORDS))
-    }
     var showAyahNumbers by remember { mutableStateOf(quranSettings.isHafizShowAyahNumbers) }
     var swipeEnabled by remember { mutableStateOf(quranSettings.isHafizSwipeEnabled) }
     var dualPageUnified by remember { mutableStateOf(quranSettings.isHafizDualPageUnified) }
-    var showAudioBar by remember { mutableStateOf(initialShowAudioBar) }
-    var keepNavBar by remember { mutableStateOf(quranSettings.isHafizKeepNavigationBarVisible) }
-    var hasCustomBarPos by remember { mutableStateOf(quranSettings.hasCustomHafizBarPosition()) }
-    var gesturesExpanded by remember { mutableStateOf(true) }
+    var firstWordsCount by remember {
+      mutableIntStateOf(quranSettings.hafizFirstWordsCount.coerceIn(0, MAX_FIRST_WORDS))
+    }
     var shortPressStyle by remember {
       mutableStateOf(
         HafizRevealStyle.fromKey(
@@ -173,1008 +200,310 @@ class HafizOptionsSheetWrapper(
         )
       )
     }
+    var customSubTab by remember { mutableIntStateOf(0) } // 0 = Style, 1 = Gestures
 
-    val perPage = modeType == HafizModeType.PAGE
+    // Global (unbound to practice mode) toggles
+    var keepNavBar by remember { mutableStateOf(quranSettings.isHafizKeepNavigationBarVisible) }
+    var showAudioBar by remember { mutableStateOf(initialShowAudioBar) }
+    var hasCustomBarPos by remember { mutableStateOf(quranSettings.hasCustomHafizBarPosition()) }
+
+    fun syncStateFromSettings() {
+      practiceMode = quranSettings.hafizPracticeMode
+      modeType = HafizModeType.fromKey(quranSettings.hafizModeType)
+      coverStyle = HafizCoverStyle.fromKey(quranSettings.hafizCoverStyle)
+      showAyahNumbers = quranSettings.isHafizShowAyahNumbers
+      swipeEnabled = quranSettings.isHafizSwipeEnabled
+      firstWordsCount = quranSettings.hafizFirstWordsCount.coerceIn(0, MAX_FIRST_WORDS)
+      shortPressStyle = HafizRevealStyle.fromKey(
+        quranSettings.getHafizShortPressStyleForMode(modeType),
+        HafizRevealStyle.REVEAL
+      )
+      longPressStyle = HafizRevealStyle.fromKey(
+        quranSettings.getHafizLongPressStyleForMode(modeType),
+        HafizRevealStyle.REVEAL
+      )
+    }
+
+    val activeAccent = modeAccentColor(practiceMode, useDark)
+    val isCustom = practiceMode.isCustom
+    val isExam = practiceMode == HafizPracticeMode.EXAM
+    val roseAccent = if (useDark) Color(0xFFE66770) else Color(0xFFC7414B)
 
     Column(
       modifier = Modifier
         .fillMaxWidth()
         .verticalScroll(rememberScrollState())
         .navigationBarsPadding()
-        .padding(horizontal = 18.dp)
-        .padding(bottom = 18.dp)
+        .padding(horizontal = 16.dp)
+        .padding(bottom = 14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-      // Header
+      // Minimal Header: Title + Exit pill + Close
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
           text = stringResource(R.string.hafiz_options_title),
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.SemiBold,
-          modifier = Modifier.weight(1f)
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.ExtraBold,
+          color = MaterialTheme.colorScheme.onSurface
         )
-        IconButton(onClick = onClose) {
+        Spacer(modifier = Modifier.weight(1f))
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = roseAccent.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, roseAccent.copy(alpha = 0.32f)),
+          modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(role = Role.Button) {
+              onExitHifzMode()
+              onClose()
+            }
+        ) {
+          Text(
+            text = stringResource(R.string.hafiz_exit_short),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = roseAccent,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+          )
+        }
+        Spacer(modifier = Modifier.width(2.dp))
+        IconButton(
+          onClick = onClose,
+          modifier = Modifier.size(32.dp)
+        ) {
           Icon(
             imageVector = QuranIcons.Close,
-            contentDescription = stringResource(R.string.hafiz_close)
+            contentDescription = stringResource(R.string.hafiz_close),
+            modifier = Modifier.size(18.dp)
           )
         }
       }
 
-      Spacer(modifier = Modifier.height(6.dp))
-
-      // Visual Reveal Mode cards (Top to bottom vs Any ayah) with clarifying 1-line subtitles
-      SectionLabel(stringResource(R.string.prefs_hafiz_mode_type_title))
-      Spacer(modifier = Modifier.height(6.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        VisualPreviewCard(
-          label = stringResource(R.string.prefs_hafiz_mode_page),
-          subtitle = stringResource(R.string.prefs_hafiz_mode_page_summary),
-          selected = modeType == HafizModeType.PAGE,
-          onClick = {
-            if (modeType != HafizModeType.PAGE) {
-              modeType = HafizModeType.PAGE
-              shortPressStyle = HafizRevealStyle.fromKey(
-                quranSettings.getHafizShortPressStyleForMode(HafizModeType.PAGE),
-                HafizRevealStyle.REVEAL
-              )
-              longPressStyle = HafizRevealStyle.fromKey(
-                quranSettings.getHafizLongPressStyleForMode(HafizModeType.PAGE),
-                HafizRevealStyle.REVEAL
-              )
-              onUpdateSettings { settings ->
-                settings.setHafizModeType(HafizModeType.PAGE.key)
-              }
-            }
-          },
-          modifier = Modifier.weight(1f)
-        ) {
-          ModeMiniPreview(perPage = true, isDark = isDarkPaper)
-        }
-        VisualPreviewCard(
-          label = stringResource(R.string.prefs_hafiz_mode_ayah),
-          subtitle = stringResource(R.string.prefs_hafiz_mode_ayah_summary),
-          selected = modeType == HafizModeType.AYAH,
-          onClick = {
-            if (modeType != HafizModeType.AYAH) {
-              modeType = HafizModeType.AYAH
-              shortPressStyle = HafizRevealStyle.fromKey(
-                quranSettings.getHafizShortPressStyleForMode(HafizModeType.AYAH),
-                HafizRevealStyle.REVEAL
-              )
-              longPressStyle = HafizRevealStyle.fromKey(
-                quranSettings.getHafizLongPressStyleForMode(HafizModeType.AYAH),
-                HafizRevealStyle.REVEAL
-              )
-              onUpdateSettings { settings ->
-                settings.setHafizModeType(HafizModeType.AYAH.key)
-              }
-            }
-          },
-          modifier = Modifier.weight(1f)
-        ) {
-          ModeMiniPreview(perPage = false, isDark = isDarkPaper)
-        }
-      }
-
-      Spacer(modifier = Modifier.height(14.dp))
-
-      // Visual Hidden text style cards (Blank paper, Subtle tint, Blur)
-      SectionLabel(stringResource(R.string.prefs_hafiz_cover_style_title))
-      Spacer(modifier = Modifier.height(6.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        val coverChoices = listOf(
-          HafizCoverStyle.BLANK to R.string.prefs_hafiz_cover_style_blank,
-          HafizCoverStyle.SUBTLE_TINT to R.string.prefs_hafiz_cover_style_tint,
-          HafizCoverStyle.BLUR to R.string.prefs_hafiz_cover_style_blur
-        )
-        coverChoices.forEach { (style, labelRes) ->
-          VisualPreviewCard(
-            label = stringResource(labelRes),
-            selected = coverStyle == style,
-            compact = true,
-            onClick = {
-              if (coverStyle != style) {
-                coverStyle = style
-                onUpdateSettings { settings ->
-                  settings.setHafizCoverStyle(style.key)
-                }
-              }
-            },
-            modifier = Modifier.weight(1f)
-          ) {
-            CoverStyleMiniPreview(style = style, isDark = isDarkPaper)
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(14.dp))
-
-      // Compact 1-tap First-Word Hints pill bar
-      SectionLabel(stringResource(R.string.hafiz_first_words_stepper_title))
-      Spacer(modifier = Modifier.height(6.dp))
+      // 4 Clean Mode Chips (single-line)
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
       ) {
-        val presets = listOf(0, 1, 2, 3, 4, 5)
-        presets.forEach { count ->
-          val selected = firstWordsCount == count
-          val label = if (count == 0) {
-            stringResource(R.string.hafiz_first_words_none_short)
-          } else {
-            count.toString()
-          }
-          PillChoice(
-            label = label,
-            selected = selected,
+        HafizPracticeMode.entries.forEach { mode ->
+          ModeChipTile(
+            mode = mode,
+            selected = practiceMode == mode,
+            useDark = useDark,
             onClick = {
-              firstWordsCount = count
-              onUpdateSettings { settings ->
-                settings.setHafizModeEnabled(true)
-                settings.setHafizFirstWordsCount(count)
+              onUpdateSettings { s ->
+                s.setHafizModeEnabled(true)
+                s.setHafizPracticeMode(mode)
               }
+              syncStateFromSettings()
             },
             modifier = Modifier.weight(1f)
           )
         }
       }
 
-      Spacer(modifier = Modifier.height(10.dp))
-
-      // Quick Icon-Labeled Toggles
-      IconToggleRow(
-        badgeText = "۝",
-        title = stringResource(R.string.prefs_hafiz_show_ayah_numbers_title),
-        checked = showAyahNumbers,
-        onCheckedChange = { checked ->
-          showAyahNumbers = checked
-          onUpdateSettings { settings ->
-            settings.setHafizShowAyahNumbers(checked)
-          }
+      // Adaptive Rules Area:
+      // - Locked modes: quiet 1-line summary + Customize shortcut
+      // - Custom mode: clearly editable visual preview cards + visual gesture tiles
+      if (!isCustom) {
+        val summaryRes = when (practiceMode) {
+          HafizPracticeMode.MURAJAAH -> R.string.hafiz_rule_summary_murajaah
+          HafizPracticeMode.LEARNING -> R.string.hafiz_rule_summary_learning
+          HafizPracticeMode.EXAM -> R.string.hafiz_rule_summary_exam
+          HafizPracticeMode.CUSTOM -> R.string.hafiz_rule_summary_murajaah
         }
-      )
-
-      IconToggleRow(
-        badgeText = "♪",
-        title = stringResource(R.string.hafiz_options_audio_bar),
-        checked = showAudioBar,
-        onCheckedChange = { checked ->
-          showAudioBar = checked
-          onToggleAudioBar(checked)
-        }
-      )
-
-      IconToggleRow(
-        badgeText = "▬",
-        title = stringResource(R.string.hafiz_options_keep_nav_bar),
-        checked = keepNavBar,
-        onCheckedChange = { checked ->
-          keepNavBar = checked
-          onToggleKeepNavBar(checked)
-        }
-      )
-
-      Spacer(modifier = Modifier.height(6.dp))
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.hafiz_bar_position_title),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
-          )
-          Text(
-            text = stringResource(R.string.hafiz_bar_position_drag_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-        }
-        if (hasCustomBarPos) {
-          Spacer(modifier = Modifier.width(8.dp))
-          FilterChip(
-            selected = false,
-            onClick = {
-              quranSettings.resetHafizBarPosition()
-              hasCustomBarPos = false
-              onResetBarPosition()
-            },
-            label = { Text(stringResource(R.string.hafiz_bar_position_reset)) }
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.height(4.dp))
-      HorizontalDivider()
-
-      // Gestures section (expanded by default; shows active mode badge so per-mode gestures are clear)
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clickable { gesturesExpanded = !gesturesExpanded }
-          .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = stringResource(R.string.hafiz_options_gestures),
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(modifier = Modifier.width(8.dp))
         Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         ) {
-          Text(
-            text = stringResource(
-              if (perPage) R.string.prefs_hafiz_mode_page else R.string.prefs_hafiz_mode_ayah
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-          )
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        Icon(
-          imageVector = QuranIcons.ExpandMore,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier
-            .size(20.dp)
-            .rotate(if (gesturesExpanded) 180f else 0f)
-        )
-      }
-
-      AnimatedVisibility(visible = gesturesExpanded) {
-        val gestureTransition = rememberInfiniteTransition(label = "hafizGesturePreviews")
-        val phase by gestureTransition.animateFloat(
-          initialValue = 0f,
-          targetValue = 1f,
-          animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-          ),
-          label = "gesturePhase"
-        )
-
-        Column(
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          // Short press card with its own live preview
-          GestureOptionCard(
-            title = stringResource(R.string.prefs_hafiz_short_press_title),
-            subtitle = stringResource(
-              when {
-                shortPressStyle == HafizRevealStyle.WORD_BY_WORD -> R.string.prefs_hafiz_action_word
-                perPage -> R.string.prefs_hafiz_action_reveal_next_ayah
-                else -> R.string.prefs_hafiz_action_reveal_ayah
-              }
-            ),
-            preview = {
-              GestureMiniCanvas(
-                demoType = 0,
-                phase = phase,
-                perPage = perPage,
-                shortPressStyle = shortPressStyle,
-                longPressStyle = longPressStyle,
-                isDark = isDarkPaper
-              )
-            }
-          ) {
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              FilterChip(
-                selected = shortPressStyle == HafizRevealStyle.REVEAL,
-                onClick = {
-                  shortPressStyle = HafizRevealStyle.REVEAL
-                  onUpdateSettings {
-                    it.setHafizShortPressStyleForMode(modeType, HafizRevealStyle.REVEAL.key)
-                  }
-                },
-                label = {
-                  Text(
-                    stringResource(
-                      if (perPage) R.string.prefs_hafiz_action_reveal_next_ayah
-                      else R.string.prefs_hafiz_action_reveal_ayah
-                    )
-                  )
-                }
-              )
-              FilterChip(
-                selected = shortPressStyle == HafizRevealStyle.WORD_BY_WORD,
-                onClick = {
-                  shortPressStyle = HafizRevealStyle.WORD_BY_WORD
-                  onUpdateSettings {
-                    it.setHafizShortPressStyleForMode(modeType, HafizRevealStyle.WORD_BY_WORD.key)
-                  }
-                },
-                label = { Text(stringResource(R.string.prefs_hafiz_action_word)) }
-              )
-            }
-          }
-
-          // Long press card with its own live preview
-          GestureOptionCard(
-            title = stringResource(R.string.prefs_hafiz_long_press_title),
-            subtitle = stringResource(
-              when {
-                longPressStyle == HafizRevealStyle.PEEK -> R.string.prefs_hafiz_action_peek
-                longPressStyle == HafizRevealStyle.WORD_BY_WORD_CONTINUOUS ->
-                  R.string.prefs_hafiz_action_word_continuous
-                longPressStyle == HafizRevealStyle.WORD_BY_WORD -> R.string.prefs_hafiz_action_word
-                perPage -> R.string.prefs_hafiz_action_reveal_until_ayah
-                else -> R.string.prefs_hafiz_action_reveal_ayah
-              }
-            ),
-            preview = {
-              GestureMiniCanvas(
-                demoType = 1,
-                phase = phase,
-                perPage = perPage,
-                shortPressStyle = shortPressStyle,
-                longPressStyle = longPressStyle,
-                isDark = isDarkPaper
-              )
-            }
-          ) {
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              FilterChip(
-                selected = longPressStyle == HafizRevealStyle.REVEAL,
-                onClick = {
-                  longPressStyle = HafizRevealStyle.REVEAL
-                  onUpdateSettings {
-                    it.setHafizLongPressStyleForMode(modeType, HafizRevealStyle.REVEAL.key)
-                  }
-                },
-                label = {
-                  Text(
-                    stringResource(
-                      if (perPage) R.string.prefs_hafiz_action_reveal_until_ayah
-                      else R.string.prefs_hafiz_action_reveal_ayah
-                    )
-                  )
-                }
-              )
-              if (!perPage) {
-                FilterChip(
-                  selected = longPressStyle == HafizRevealStyle.WORD_BY_WORD,
-                  onClick = {
-                    longPressStyle = HafizRevealStyle.WORD_BY_WORD
-                    onUpdateSettings {
-                      it.setHafizLongPressStyleForMode(modeType, HafizRevealStyle.WORD_BY_WORD.key)
-                    }
-                  },
-                  label = { Text(stringResource(R.string.prefs_hafiz_action_word)) }
-                )
-              }
-              FilterChip(
-                selected = longPressStyle == HafizRevealStyle.WORD_BY_WORD_CONTINUOUS,
-                onClick = {
-                  longPressStyle = HafizRevealStyle.WORD_BY_WORD_CONTINUOUS
-                  onUpdateSettings {
-                    it.setHafizLongPressStyleForMode(
-                      modeType,
-                      HafizRevealStyle.WORD_BY_WORD_CONTINUOUS.key
-                    )
-                  }
-                },
-                label = { Text(stringResource(R.string.prefs_hafiz_action_word_continuous)) }
-              )
-              FilterChip(
-                selected = longPressStyle == HafizRevealStyle.PEEK,
-                onClick = {
-                  longPressStyle = HafizRevealStyle.PEEK
-                  onUpdateSettings {
-                    it.setHafizLongPressStyleForMode(modeType, HafizRevealStyle.PEEK.key)
-                  }
-                },
-                label = { Text(stringResource(R.string.prefs_hafiz_action_peek)) }
-              )
-            }
-          }
-
-          // Swipe card with its own live preview (per-page mode)
-          if (perPage) {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable {
-                  val next = !swipeEnabled
-                  swipeEnabled = next
-                  onUpdateSettings { it.setHafizSwipeEnabled(next) }
-                }
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 12.dp, vertical = 10.dp)
-              ) {
-                Box(
-                  modifier = Modifier
-                    .width(74.dp)
-                    .height(48.dp)
-                    .alpha(if (swipeEnabled) 1f else 0.35f)
-                ) {
-                  GestureMiniCanvas(
-                    demoType = 2,
-                    phase = if (swipeEnabled) phase else 0.15f,
-                    perPage = true,
-                    shortPressStyle = shortPressStyle,
-                    longPressStyle = longPressStyle,
-                    isDark = isDarkPaper
-                  )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = stringResource(R.string.prefs_hafiz_swipe_enabled_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                  )
-                  Text(
-                    text = stringResource(R.string.prefs_hafiz_swipe_enabled_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                  )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                  checked = swipeEnabled,
-                  onCheckedChange = { checked ->
-                    swipeEnabled = checked
-                    onUpdateSettings { settings ->
-                      settings.setHafizSwipeEnabled(checked)
-                    }
-                  }
-                )
-              }
-            }
-          }
-
-          if (perPage && isDualPage) {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable {
-                  val next = !dualPageUnified
-                  dualPageUnified = next
-                  onUpdateSettings { it.setHafizDualPageUnified(next) }
-                }
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 12.dp, vertical = 10.dp)
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = stringResource(R.string.prefs_hafiz_dual_page_unified_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                  )
-                  Text(
-                    text = stringResource(R.string.prefs_hafiz_dual_page_unified_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                  )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                  checked = dualPageUnified,
-                  onCheckedChange = { checked ->
-                    dualPageUnified = checked
-                    onUpdateSettings { settings ->
-                      settings.setHafizDualPageUnified(checked)
-                    }
-                  }
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  @Composable
-  private fun GestureOptionCard(
-    title: String,
-    subtitle: String,
-    preview: @Composable () -> Unit,
-    controls: @Composable () -> Unit
-  ) {
-    Surface(
-      shape = RoundedCornerShape(12.dp),
-      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-      modifier = Modifier.fillMaxWidth()
-    ) {
-      Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Box(
+          Row(
             modifier = Modifier
-              .width(74.dp)
-              .height(48.dp)
+              .fillMaxWidth()
+              .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            preview()
-          }
-          Spacer(modifier = Modifier.width(12.dp))
-          Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = title,
-              style = MaterialTheme.typography.bodyMedium,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-              text = subtitle,
+              text = stringResource(summaryRes),
               style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f)
             )
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = activeAccent.copy(alpha = 0.14f),
+              modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(role = Role.Button) {
+                  val sourceMode = practiceMode
+                  onUpdateSettings { s ->
+                    s.setHafizModeEnabled(true)
+                    s.seedCustomFromPracticeMode(sourceMode)
+                  }
+                  syncStateFromSettings()
+                }
+            ) {
+              Text(
+                text = "${stringResource(R.string.hafiz_mode_customize_cta)} ↗",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = activeAccent,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+              )
+            }
           }
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        controls()
-      }
-    }
-  }
-
-  @Composable
-  private fun GestureMiniCanvas(
-    demoType: Int,
-    phase: Float,
-    perPage: Boolean,
-    shortPressStyle: HafizRevealStyle,
-    longPressStyle: HafizRevealStyle,
-    isDark: Boolean
-  ) {
-    val paperColor = if (isDark) Color(0xFF1F2224) else Color(0xFFFAF7EE)
-    val revealedColor = if (isDark) Color(0xFFDCE2E6) else Color(0xFF33383D)
-    val hiddenColor = if (isDark) Color(0x26FFFFFF) else Color(0x1A212529)
-    val accent = MaterialTheme.colorScheme.primary
-
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .clip(RoundedCornerShape(8.dp))
-        .border(
-          width = 0.75.dp,
-          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-          shape = RoundedCornerShape(8.dp)
+      } else {
+        CustomVisualRulesCard(
+          useDark = useDark,
+          selectedSubTab = customSubTab,
+          onSelectSubTab = { customSubTab = it },
+          accent = activeAccent,
+          modeType = modeType,
+          coverStyle = coverStyle,
+          showAyahNumbers = showAyahNumbers,
+          shortPressStyle = shortPressStyle,
+          longPressStyle = longPressStyle,
+          swipeEnabled = swipeEnabled,
+          isDualPage = isDualPage,
+          dualPageUnified = dualPageUnified,
+          onSelectCoverStyle = { style ->
+            coverStyle = style
+            onUpdateSettings { it.setHafizCoverStyle(style.key) }
+          },
+          onToggleShowAyahNumbers = { show ->
+            showAyahNumbers = show
+            onUpdateSettings { it.setHafizShowAyahNumbers(show) }
+          },
+          onSelectModeType = { type ->
+            modeType = type
+            onUpdateSettings { it.setHafizModeType(type.key) }
+            syncStateFromSettings()
+          },
+          onSelectShortPress = { style ->
+            shortPressStyle = style
+            onUpdateSettings { it.setHafizShortPressStyleForMode(modeType, style.key) }
+          },
+          onSelectLongPress = { style ->
+            longPressStyle = style
+            onUpdateSettings { it.setHafizLongPressStyleForMode(modeType, style.key) }
+          },
+          onToggleSwipe = { enabled ->
+            swipeEnabled = enabled
+            onUpdateSettings { it.setHafizSwipeEnabled(enabled) }
+          },
+          onToggleDualPageUnified = { unified ->
+            dualPageUnified = unified
+            onUpdateSettings { it.setHafizDualPageUnified(unified) }
+          }
         )
-        .background(paperColor)
-    ) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        val padX = size.width * 0.10f
-        val totalW = size.width - padX * 2
-        val lineH = size.height * 0.14f
-        val ys = listOf(size.height * 0.17f, size.height * 0.43f, size.height * 0.69f)
-
-        fun drawLineFractionRtl(lineIdx: Int, fraction: Float) {
-          val y = ys[lineIdx]
-          val f = fraction.coerceIn(0f, 1f)
-          drawRoundRect(
-            color = hiddenColor,
-            topLeft = Offset(padX, y),
-            size = Size(totalW, lineH),
-            cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-          )
-          if (f > 0.01f) {
-            val w = totalW * f
-            drawRoundRect(
-              color = revealedColor,
-              topLeft = Offset(padX + totalW - w, y),
-              size = Size(w, lineH),
-              cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-            )
-          }
-        }
-
-        when (demoType) {
-          0 -> {
-            // Short press demo
-            val isWord = shortPressStyle == HafizRevealStyle.WORD_BY_WORD
-            val step = (phase * 4f).toInt()
-            val pulse = (phase * 4f) % 1f
-            if (isWord) {
-              val frac = when (step) {
-                0 -> 0f
-                1 -> 0.33f
-                2 -> 0.67f
-                else -> 1f
-              }
-              drawLineFractionRtl(0, frac)
-              drawLineFractionRtl(1, 0f)
-              drawLineFractionRtl(2, 0f)
-            } else if (perPage) {
-              drawLineFractionRtl(0, if (step >= 1) 1f else 0f)
-              drawLineFractionRtl(1, if (step >= 2) 1f else 0f)
-              drawLineFractionRtl(2, if (step >= 3) 1f else 0f)
-            } else {
-              drawLineFractionRtl(0, 0f)
-              drawLineFractionRtl(1, if (step in 1..2) 1f else 0f)
-              drawLineFractionRtl(2, 0f)
-            }
-            val tapY = if (!perPage && !isWord) ys[1] + lineH / 2 else ys[0] + lineH / 2
-            val tapX = size.width * 0.56f
-            if (pulse < 0.45f) {
-              val p = pulse / 0.45f
-              drawCircle(
-                color = accent.copy(alpha = (1f - p) * 0.6f),
-                radius = 5.5f + p * 11f,
-                center = Offset(tapX, tapY)
-              )
-            }
-            drawCircle(color = accent, radius = 4.5f, center = Offset(tapX, tapY))
-          }
-
-          1 -> {
-            // Long press demo
-            val isPeek = longPressStyle == HafizRevealStyle.PEEK
-            val isContinuous = longPressStyle == HafizRevealStyle.WORD_BY_WORD_CONTINUOUS
-            val isWord = longPressStyle == HafizRevealStyle.WORD_BY_WORD
-            val holding = phase in 0.15f..0.85f
-            val holdProg = ((phase - 0.15f) / 0.70f).coerceIn(0f, 1f)
-            if (isPeek) {
-              // Temporarily reveals while held, then snaps back to hidden when released
-              val peeking = phase in 0.25f..0.78f
-              if (perPage) {
-                drawLineFractionRtl(0, 1f)
-                drawLineFractionRtl(1, if (peeking) 1f else 0f)
-                drawLineFractionRtl(2, 0f)
-              } else {
-                drawLineFractionRtl(0, 0f)
-                drawLineFractionRtl(1, if (peeking) 1f else 0f)
-                drawLineFractionRtl(2, 0f)
-              }
-            } else if (isContinuous) {
-              val rev = (holdProg * 9f).toInt()
-              drawLineFractionRtl(0, (rev.coerceIn(0, 3)) / 3f)
-              drawLineFractionRtl(1, ((rev - 3).coerceIn(0, 3)) / 3f)
-              drawLineFractionRtl(2, ((rev - 6).coerceIn(0, 3)) / 3f)
-            } else if (isWord) {
-              val frac = if (phase < 0.35f) 0f else if (phase < 0.7f) 0.35f else 0.7f
-              drawLineFractionRtl(0, 0f)
-              drawLineFractionRtl(1, frac)
-              drawLineFractionRtl(2, 0f)
-            } else if (perPage) {
-              val revealed = phase >= 0.42f
-              drawLineFractionRtl(0, if (revealed) 1f else 0f)
-              drawLineFractionRtl(1, if (revealed) 1f else 0f)
-              drawLineFractionRtl(2, 0f)
-            } else {
-              val revealed = phase >= 0.42f
-              drawLineFractionRtl(0, 0f)
-              drawLineFractionRtl(1, if (revealed) 1f else 0f)
-              drawLineFractionRtl(2, 0f)
-            }
-            val holdCenter = Offset(size.width * 0.52f, ys[1] + lineH / 2)
-            if (holding) {
-              drawCircle(
-                color = accent.copy(alpha = 0.28f),
-                radius = 8.5f + holdProg * 9f,
-                center = holdCenter
-              )
-            }
-            drawCircle(
-              color = if (holding) accent else accent.copy(alpha = 0.5f),
-              radius = 5f,
-              center = holdCenter
-            )
-          }
-
-          else -> {
-            // Swipe down (reveal) then swipe up (hide)
-            val swipingDown = phase < 0.5f
-            val localP = if (swipingDown) phase * 2f else (phase - 0.5f) * 2f
-            drawLineFractionRtl(0, 1f)
-            drawLineFractionRtl(
-              1,
-              if (swipingDown && localP > 0.45f) 1f else if (!swipingDown && localP < 0.45f) 1f else 0f
-            )
-            drawLineFractionRtl(2, 0f)
-
-            val x = size.width * 0.5f
-            val startY = if (swipingDown) size.height * 0.22f else size.height * 0.78f
-            val endY = if (swipingDown) size.height * 0.78f else size.height * 0.22f
-            val curY = startY + (endY - startY) * localP
-            drawLine(
-              color = accent.copy(alpha = 0.35f),
-              start = Offset(x, startY),
-              end = Offset(x, curY),
-              strokeWidth = 3.2f,
-              cap = StrokeCap.Round
-            )
-            drawCircle(color = accent, radius = 5f, center = Offset(x, curY))
-          }
-        }
       }
-    }
-  }
 
-  @Composable
-  private fun SectionLabel(text: String) {
-    Text(
-      text = text,
-      style = MaterialTheme.typography.labelMedium,
-      fontWeight = FontWeight.SemiBold,
-      color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-  }
-
-  @Composable
-  private fun VisualPreviewCard(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    compact: Boolean = false,
-    preview: @Composable () -> Unit
-  ) {
-    val shape = RoundedCornerShape(14.dp)
-    val borderColor = if (selected) {
-      MaterialTheme.colorScheme.primary
-    } else {
-      MaterialTheme.colorScheme.outlineVariant
-    }
-    val containerColor = if (selected) {
-      MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    } else {
-      MaterialTheme.colorScheme.surface
-    }
-
-    Box(
-      modifier = modifier
-        .clip(shape)
-        .background(containerColor, shape)
-        .border(if (selected) 2.dp else 1.dp, borderColor, shape)
-        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-        .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 10.dp)
-    ) {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth()
+      // Single-line Hint selector (Off | 1 | 2 | 3)
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
       ) {
-        Box(
+        Row(
           modifier = Modifier
             .fillMaxWidth()
-            .height(if (compact) 48.dp else 54.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-          preview()
-        }
-        Spacer(modifier = Modifier.height(7.dp))
-        Text(
-          text = label,
-          style = if (compact) {
-            MaterialTheme.typography.labelMedium
-          } else {
-            MaterialTheme.typography.labelLarge
-          },
-          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-          color = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-          } else {
-            MaterialTheme.colorScheme.onSurface
-          },
-          textAlign = TextAlign.Center,
-          maxLines = 2
-        )
-        if (subtitle != null) {
-          Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            lineHeight = 14.sp
+            text = stringResource(R.string.hafiz_hint_label),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
           )
+          Spacer(modifier = Modifier.width(4.dp))
+          Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+          ) {
+            listOf(0, 1, 2, 3).forEach { count ->
+              val label = if (count == 0) {
+                stringResource(R.string.hafiz_first_words_none_short)
+              } else {
+                count.toString()
+              }
+              SegmentedPill(
+                label = label,
+                selected = !isExam && firstWordsCount == count,
+                enabled = !isExam,
+                accent = activeAccent,
+                onClick = {
+                  firstWordsCount = count
+                  onUpdateSettings { s ->
+                    s.setHafizModeEnabled(true)
+                    s.setHafizFirstWordsCount(count)
+                  }
+                },
+                modifier = Modifier.weight(1f)
+              )
+            }
+          }
         }
       }
-      if (selected) {
-        Icon(
-          imageVector = QuranIcons.Check,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onPrimary,
+
+      // Clean single-line Global Toggles (unbound to practice modes)
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+      ) {
+        Column(
           modifier = Modifier
-            .align(Alignment.TopEnd)
-            .size(18.dp)
-            .background(MaterialTheme.colorScheme.primary, CircleShape)
-            .padding(2.5.dp)
-        )
-      }
-    }
-  }
-
-  @Composable
-  private fun ModeMiniPreview(perPage: Boolean, isDark: Boolean) {
-    val paperColor = if (isDark) Color(0xFF1F2224) else Color(0xFFFAF7EE)
-    val revealedLine = if (isDark) Color(0xFFDCE2E6) else Color(0xFF33383D)
-    val hiddenBar = if (isDark) Color(0x28FFFFFF) else Color(0x1C212529)
-    val accent = MaterialTheme.colorScheme.primary
-
-    Canvas(modifier = Modifier.fillMaxSize().background(paperColor)) {
-      val padX = size.width * 0.12f
-      val barW = size.width - padX * 2
-      val lineH = size.height * 0.13f
-      val ys = listOf(size.height * 0.18f, size.height * 0.44f, size.height * 0.70f)
-
-      if (perPage) {
-        // Top line revealed, middle partially revealed (RTL: right half visible), bottom hidden
-        drawRoundRect(
-          color = revealedLine,
-          topLeft = Offset(padX, ys[0]),
-          size = Size(barW, lineH),
-          cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-        )
-        drawRoundRect(
-          color = revealedLine,
-          topLeft = Offset(padX + barW * 0.45f, ys[1]),
-          size = Size(barW * 0.55f, lineH),
-          cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-        )
-        drawRoundRect(
-          color = hiddenBar,
-          topLeft = Offset(padX, ys[1]),
-          size = Size(barW * 0.38f, lineH),
-          cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-        )
-        drawRoundRect(
-          color = hiddenBar,
-          topLeft = Offset(padX, ys[2]),
-          size = Size(barW, lineH),
-          cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-        )
-        // Small vertical flow arrow on the left margin
-        val ax = padX * 0.48f
-        drawLine(
-          color = accent,
-          start = Offset(ax, ys[0] + lineH / 2),
-          end = Offset(ax, ys[2] + lineH / 2),
-          strokeWidth = 2.2f,
-          cap = StrokeCap.Round
-        )
-      } else {
-        // Independent ayahs: top hidden, middle revealed & highlighted, bottom hidden
-        drawRoundRect(
-          color = hiddenBar,
-          topLeft = Offset(padX, ys[0]),
-          size = Size(barW, lineH),
-          cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-        )
-        drawRoundRect(
-          color = accent.copy(alpha = 0.22f),
-          topLeft = Offset(padX - 4f, ys[1] - 4f),
-          size = Size(barW + 8f, lineH + 8f),
-          cornerRadius = CornerRadius(lineH, lineH)
-        )
-        drawRoundRect(
-          color = revealedLine,
-          topLeft = Offset(padX, ys[1]),
-          size = Size(barW, lineH),
-          cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-        )
-        drawRoundRect(
-          color = hiddenBar,
-          topLeft = Offset(padX, ys[2]),
-          size = Size(barW, lineH),
-          cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-        )
-      }
-    }
-  }
-
-  @Composable
-  private fun CoverStyleMiniPreview(style: HafizCoverStyle, isDark: Boolean) {
-    val paperColor = if (isDark) Color(0xFF1F2224) else Color(0xFFFAF7EE)
-    val revealedLine = if (isDark) Color(0xFFDCE2E6) else Color(0xFF33383D)
-    val tintBlock = if (isDark) Color(0x36FFFFFF) else Color(0x28212529)
-    val blurVeil = if (isDark) Color(0x16FFFFFF) else Color(0x10212529)
-
-    Canvas(modifier = Modifier.fillMaxSize().background(paperColor)) {
-      val padX = size.width * 0.12f
-      val barW = size.width - padX * 2
-      val lineH = size.height * 0.14f
-      val ys = listOf(size.height * 0.18f, size.height * 0.45f, size.height * 0.72f)
-
-      // Top line is always revealed for reference
-      drawRoundRect(
-        color = revealedLine,
-        topLeft = Offset(padX, ys[0]),
-        size = Size(barW, lineH),
-        cornerRadius = CornerRadius(lineH / 2, lineH / 2)
-      )
-
-      when (style) {
-        HafizCoverStyle.BLANK -> {
-          // Clean empty paper where hidden lines sit
-        }
-
-        HafizCoverStyle.SUBTLE_TINT -> {
-          // Soft solid tinted blocks marking hidden lines
-          drawRoundRect(
-            color = tintBlock,
-            topLeft = Offset(padX, ys[1] - 1.5f),
-            size = Size(barW, lineH + 3f),
-            cornerRadius = CornerRadius(lineH * 0.6f, lineH * 0.6f)
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+        ) {
+          CompactToggleRow(
+            title = stringResource(R.string.hafiz_options_keep_nav_bar),
+            checked = keepNavBar,
+            onCheckedChange = { checked ->
+              keepNavBar = checked
+              onKeepNavBarStateChanged(checked)
+              onToggleKeepNavBar(checked)
+            }
           )
-          drawRoundRect(
-            color = tintBlock,
-            topLeft = Offset(padX + barW * 0.18f, ys[2] - 1.5f),
-            size = Size(barW * 0.82f, lineH + 3f),
-            cornerRadius = CornerRadius(lineH * 0.6f, lineH * 0.6f)
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+          CompactToggleRow(
+            title = stringResource(R.string.hafiz_options_audio_bar),
+            checked = showAudioBar,
+            onCheckedChange = { checked ->
+              showAudioBar = checked
+              onToggleAudioBar(checked)
+            }
           )
-        }
-
-        HafizCoverStyle.BLUR -> {
-          // Frosted strip + layered soft-edged blurred word clusters
-          val blurRows = listOf(
-            ys[1] to listOf(0.0f to 0.30f, 0.36f to 0.68f, 0.74f to 1.0f),
-            ys[2] to listOf(0.18f to 0.54f, 0.60f to 1.0f)
-          )
-          blurRows.forEach { (y, segments) ->
-            val rowStart = segments.first().first
-            val rowEnd = segments.last().second
-            drawRoundRect(
-              color = blurVeil,
-              topLeft = Offset(padX + barW * rowStart - 2f, y - 2.5f),
-              size = Size(barW * (rowEnd - rowStart) + 4f, lineH + 5f),
-              cornerRadius = CornerRadius(lineH * 0.7f, lineH * 0.7f)
-            )
-            segments.forEach { (s, e) ->
-              val sx = padX + barW * s
-              val sw = barW * (e - s)
-              // Outer soft halo -> middle halo -> blurred core
-              drawRoundRect(
-                color = revealedLine.copy(alpha = 0.10f),
-                topLeft = Offset(sx - 3f, y - 3f),
-                size = Size(sw + 6f, lineH + 6f),
-                cornerRadius = CornerRadius(lineH, lineH)
+          if (hasCustomBarPos) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = stringResource(R.string.hafiz_bar_position_title),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
               )
-              drawRoundRect(
-                color = revealedLine.copy(alpha = 0.18f),
-                topLeft = Offset(sx - 1.5f, y - 1.5f),
-                size = Size(sw + 3f, lineH + 3f),
-                cornerRadius = CornerRadius(lineH * 0.8f, lineH * 0.8f)
-              )
-              drawRoundRect(
-                color = revealedLine.copy(alpha = 0.28f),
-                topLeft = Offset(sx, y),
-                size = Size(sw, lineH),
-                cornerRadius = CornerRadius(lineH / 2, lineH / 2)
+              FilterChip(
+                selected = false,
+                onClick = {
+                  quranSettings.resetHafizBarPosition()
+                  hasCustomBarPos = false
+                  onResetBarPosition()
+                },
+                label = { Text(stringResource(R.string.hafiz_bar_position_reset)) }
               )
             }
           }
@@ -1184,47 +513,689 @@ class HafizOptionsSheetWrapper(
   }
 
   @Composable
-  private fun PillChoice(
-    label: String,
+  private fun ModeChipTile(
+    mode: HafizPracticeMode,
     selected: Boolean,
+    useDark: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
   ) {
+    val accent = modeAccentColor(mode, useDark)
+    val bg = if (selected) {
+      accent.copy(alpha = if (useDark) 0.20f else 0.13f)
+    } else {
+      MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val border = if (selected) {
+      accent
+    } else {
+      MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    }
     Surface(
-      shape = RoundedCornerShape(10.dp),
-      color = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer
-      } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-      },
-      border = if (selected) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-      } else {
-        null
-      },
+      shape = RoundedCornerShape(12.dp),
+      color = bg,
+      border = BorderStroke(if (selected) 1.5.dp else 1.dp, border),
       modifier = modifier
-        .height(36.dp)
-        .clip(RoundedCornerShape(10.dp))
-        .clickable(onClick = onClick)
+        .height(42.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
     ) {
-      Box(contentAlignment = Alignment.Center) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+      ) {
+        if (mode.isCustom) {
+          TuneSlidersGlyph(
+            tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(12.dp)
+          )
+        } else {
+          Box(
+            modifier = Modifier
+              .size(6.dp)
+              .clip(CircleShape)
+              .background(if (selected) accent else MaterialTheme.colorScheme.outline)
+          )
+        }
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
-          text = label,
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-          color = if (selected) {
-            MaterialTheme.colorScheme.primary
-          } else {
-            MaterialTheme.colorScheme.onSurface
-          }
+          text = stringResource(modeLabelRes(mode)),
+          fontSize = 12.sp,
+          fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+          color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
       }
     }
   }
 
   @Composable
-  private fun IconToggleRow(
-    badgeText: String,
+  private fun CustomVisualRulesCard(
+    useDark: Boolean,
+    selectedSubTab: Int,
+    onSelectSubTab: (Int) -> Unit,
+    accent: Color,
+    modeType: HafizModeType,
+    coverStyle: HafizCoverStyle,
+    showAyahNumbers: Boolean,
+    shortPressStyle: HafizRevealStyle,
+    longPressStyle: HafizRevealStyle,
+    swipeEnabled: Boolean,
+    isDualPage: Boolean,
+    dualPageUnified: Boolean,
+    onSelectCoverStyle: (HafizCoverStyle) -> Unit,
+    onToggleShowAyahNumbers: (Boolean) -> Unit,
+    onSelectModeType: (HafizModeType) -> Unit,
+    onSelectShortPress: (HafizRevealStyle) -> Unit,
+    onSelectLongPress: (HafizRevealStyle) -> Unit,
+    onToggleSwipe: (Boolean) -> Unit,
+    onToggleDualPageUnified: (Boolean) -> Unit
+  ) {
+    val perPage = modeType == HafizModeType.PAGE
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerLow,
+      border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f))
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        // Explicit "Full control" banner so user immediately knows everything here is customizable
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            TuneSlidersGlyph(tint = accent, modifier = Modifier.size(14.dp))
+            Text(
+              text = stringResource(R.string.hafiz_custom_banner_title),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+          }
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = accent.copy(alpha = 0.14f)
+          ) {
+            Text(
+              text = stringResource(R.string.hafiz_custom_banner_badge),
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+              color = accent,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+          }
+        }
+
+        // Subtab switcher: Style | Gestures
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(3.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          listOf(
+            0 to stringResource(R.string.hafiz_custom_tab_visual),
+            1 to stringResource(R.string.hafiz_custom_tab_gestures)
+          ).forEach { (index, label) ->
+            val active = selectedSubTab == index
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (active) MaterialTheme.colorScheme.surface else Color.Transparent)
+                .clickable(role = Role.Tab) { onSelectSubTab(index) }
+                .padding(vertical = 6.dp),
+              contentAlignment = Alignment.Center
+            ) {
+              Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+
+        if (selectedSubTab == 0) {
+          // Visual Mini-Page Masking Cards (Blank paper vs Subtle tint)
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            VisualPreviewOptionCard(
+              label = stringResource(R.string.prefs_hafiz_cover_style_blank),
+              selected = coverStyle == HafizCoverStyle.BLANK,
+              accent = accent,
+              onClick = { onSelectCoverStyle(HafizCoverStyle.BLANK) },
+              modifier = Modifier.weight(1f)
+            ) {
+              MiniMaskPagePreview(
+                useTint = false,
+                showAyahNumbers = showAyahNumbers,
+                isDark = useDark,
+                accent = accent
+              )
+            }
+            VisualPreviewOptionCard(
+              label = stringResource(R.string.prefs_hafiz_cover_style_tint),
+              selected = coverStyle != HafizCoverStyle.BLANK,
+              accent = accent,
+              onClick = { onSelectCoverStyle(HafizCoverStyle.SUBTLE_TINT) },
+              modifier = Modifier.weight(1f)
+            ) {
+              MiniMaskPagePreview(
+                useTint = true,
+                showAyahNumbers = showAyahNumbers,
+                isDark = useDark,
+                accent = accent
+              )
+            }
+          }
+
+          CompactToggleRow(
+            title = stringResource(R.string.prefs_hafiz_show_ayah_numbers_title),
+            checked = showAyahNumbers,
+            onCheckedChange = onToggleShowAyahNumbers
+          )
+        } else {
+          // Visual Reveal Order Cards (Top to bottom vs Any ayah)
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            VisualPreviewOptionCard(
+              label = stringResource(R.string.prefs_hafiz_mode_page),
+              selected = perPage,
+              accent = accent,
+              onClick = { onSelectModeType(HafizModeType.PAGE) },
+              modifier = Modifier.weight(1f)
+            ) {
+              MiniOrderPagePreview(perPage = true, isDark = useDark, accent = accent)
+            }
+            VisualPreviewOptionCard(
+              label = stringResource(R.string.prefs_hafiz_mode_ayah),
+              selected = !perPage,
+              accent = accent,
+              onClick = { onSelectModeType(HafizModeType.AYAH) },
+              modifier = Modifier.weight(1f)
+            ) {
+              MiniOrderPagePreview(perPage = false, isDark = useDark, accent = accent)
+            }
+          }
+
+          // Short Tap with visual gesture icons + 1-line dynamic explanation
+          Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+              text = stringResource(R.string.prefs_hafiz_short_press_title),
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              GestureIconTile(
+                label = stringResource(R.string.hafiz_rule_action_reveal),
+                selected = shortPressStyle == HafizRevealStyle.REVEAL,
+                accent = accent,
+                onClick = { onSelectShortPress(HafizRevealStyle.REVEAL) },
+                icon = { tint -> RevealLineGlyph(tint = tint, modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.weight(1f)
+              )
+              GestureIconTile(
+                label = stringResource(R.string.hafiz_rule_action_word),
+                selected = shortPressStyle == HafizRevealStyle.WORD_BY_WORD,
+                accent = accent,
+                onClick = { onSelectShortPress(HafizRevealStyle.WORD_BY_WORD) },
+                icon = { tint -> StepWordGlyph(tint = tint, modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.weight(1f)
+              )
+            }
+            val tapDescRes = when {
+              shortPressStyle == HafizRevealStyle.WORD_BY_WORD -> R.string.hafiz_tap_desc_word
+              perPage -> R.string.hafiz_tap_desc_reveal_page
+              else -> R.string.hafiz_tap_desc_reveal_ayah
+            }
+            Text(
+              text = stringResource(tapDescRes),
+              style = MaterialTheme.typography.bodySmall,
+              fontSize = 11.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+
+          // Long Press with visual gesture icons + 1-line dynamic explanation
+          Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+              text = stringResource(R.string.prefs_hafiz_long_press_title),
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              GestureIconTile(
+                label = stringResource(R.string.hafiz_rule_action_peek),
+                selected = longPressStyle == HafizRevealStyle.PEEK,
+                accent = accent,
+                onClick = { onSelectLongPress(HafizRevealStyle.PEEK) },
+                icon = { tint -> PeekEyeGlyph(tint = tint, modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.weight(1f)
+              )
+              GestureIconTile(
+                label = stringResource(R.string.hafiz_rule_action_continuous),
+                selected = longPressStyle == HafizRevealStyle.WORD_BY_WORD_CONTINUOUS,
+                accent = accent,
+                onClick = { onSelectLongPress(HafizRevealStyle.WORD_BY_WORD_CONTINUOUS) },
+                icon = { tint -> StreamWordsGlyph(tint = tint, modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.weight(1f)
+              )
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              GestureIconTile(
+                label = stringResource(
+                  if (perPage) R.string.hafiz_rule_action_until_ayah else R.string.hafiz_rule_action_reveal
+                ),
+                selected = longPressStyle == HafizRevealStyle.REVEAL,
+                accent = accent,
+                onClick = { onSelectLongPress(HafizRevealStyle.REVEAL) },
+                icon = { tint ->
+                  if (perPage) {
+                    RevealUntilGlyph(tint = tint, modifier = Modifier.size(16.dp))
+                  } else {
+                    RevealLineGlyph(tint = tint, modifier = Modifier.size(16.dp))
+                  }
+                },
+                modifier = Modifier.weight(1f)
+              )
+              GestureIconTile(
+                label = stringResource(R.string.hafiz_rule_action_off),
+                selected = longPressStyle == HafizRevealStyle.NONE,
+                accent = accent,
+                onClick = { onSelectLongPress(HafizRevealStyle.NONE) },
+                icon = { tint -> OffSlashGlyph(tint = tint, modifier = Modifier.size(15.dp)) },
+                modifier = Modifier.weight(1f)
+              )
+            }
+            val holdDescRes = when (longPressStyle) {
+              HafizRevealStyle.PEEK -> R.string.hafiz_hold_desc_peek
+              HafizRevealStyle.WORD_BY_WORD_CONTINUOUS -> R.string.hafiz_hold_desc_continuous
+              HafizRevealStyle.NONE -> R.string.hafiz_hold_desc_off
+              HafizRevealStyle.REVEAL, HafizRevealStyle.WORD_BY_WORD ->
+                if (perPage) R.string.hafiz_hold_desc_until_ayah else R.string.hafiz_hold_desc_reveal_ayah
+            }
+            Text(
+              text = stringResource(holdDescRes),
+              style = MaterialTheme.typography.bodySmall,
+              fontSize = 11.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+
+          if (perPage) {
+            CompactToggleRow(
+              title = stringResource(R.string.prefs_hafiz_swipe_enabled_title),
+              checked = swipeEnabled,
+              onCheckedChange = onToggleSwipe
+            )
+            if (isDualPage) {
+              CompactToggleRow(
+                title = stringResource(R.string.prefs_hafiz_dual_page_unified_title),
+                checked = dualPageUnified,
+                onCheckedChange = onToggleDualPageUnified
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Composable
+  private fun VisualPreviewOptionCard(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    preview: @Composable () -> Unit
+  ) {
+    val bg = if (selected) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
+    val border = if (selected) accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = bg,
+      border = BorderStroke(if (selected) 1.5.dp else 1.dp, border),
+      modifier = modifier
+        .clip(RoundedCornerShape(12.dp))
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        preview()
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+          color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+    }
+  }
+
+  @Composable
+  private fun MiniMaskPagePreview(
+    useTint: Boolean,
+    showAyahNumbers: Boolean,
+    isDark: Boolean,
+    accent: Color
+  ) {
+    val paperBg = if (isDark) Color(0xFF141917) else Color(0xFFFAF6EE)
+    val ink = if (isDark) Color(0xFFE5DFD0) else Color(0xFF282D2A)
+    val tintBar = if (isDark) Color(0x36FFFFFF) else Color(0x28262B28)
+    val goldDot = if (isDark) Color(0xFFD2AE66) else Color(0xFF9E7B34)
+    val border = if (isDark) Color(0x28D2AE66) else Color(0x289E7B34)
+
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(44.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(paperBg)
+        .border(1.dp, border, RoundedCornerShape(8.dp))
+    ) {
+      val padX = 10.dp.toPx()
+      val lineH = 4.dp.toPx()
+      val usableW = size.width - padX * 2f
+      val ys = listOf(size.height * 0.22f, size.height * 0.50f, size.height * 0.78f)
+      val r = CornerRadius(lineH / 2f, lineH / 2f)
+
+      // Top line: revealed ayah text
+      drawRoundRect(
+        color = ink.copy(alpha = 0.78f),
+        topLeft = Offset(padX + usableW * 0.14f, ys[0] - lineH / 2f),
+        size = Size(usableW * 0.86f, lineH),
+        cornerRadius = r
+      )
+      drawCircle(color = goldDot, radius = 2.4.dp.toPx(), center = Offset(padX + 3.dp.toPx(), ys[0]))
+
+      // Lower 2 lines: hidden ayahs (blank paper vs subtle tint bar)
+      for (idx in 1..2) {
+        val y = ys[idx]
+        if (useTint) {
+          val barLeft = if (showAyahNumbers) padX + 10.dp.toPx() else padX
+          drawRoundRect(
+            color = tintBar,
+            topLeft = Offset(barLeft, y - lineH * 0.75f),
+            size = Size((size.width - padX - barLeft).coerceAtLeast(8f), lineH * 1.5f),
+            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+          )
+        } else {
+          // Blank paper: subtle dashed cue line only
+          val barLeft = if (showAyahNumbers) padX + 10.dp.toPx() else padX
+          drawLine(
+            color = accent.copy(alpha = 0.18f),
+            start = Offset(barLeft, y + 2.dp.toPx()),
+            end = Offset(size.width - padX, y + 2.dp.toPx()),
+            strokeWidth = 1.dp.toPx(),
+            cap = StrokeCap.Round
+          )
+        }
+        if (showAyahNumbers) {
+          drawCircle(color = goldDot, radius = 2.4.dp.toPx(), center = Offset(padX + 3.dp.toPx(), y))
+        }
+      }
+    }
+  }
+
+  @Composable
+  private fun MiniOrderPagePreview(
+    perPage: Boolean,
+    isDark: Boolean,
+    accent: Color
+  ) {
+    val paperBg = if (isDark) Color(0xFF141917) else Color(0xFFFAF6EE)
+    val ink = if (isDark) Color(0xFFE5DFD0) else Color(0xFF282D2A)
+    val mutedBar = if (isDark) Color(0x28FFFFFF) else Color(0x1E262B28)
+    val border = if (isDark) Color(0x28FFFFFF) else Color(0x22000000)
+
+    Canvas(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(44.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(paperBg)
+        .border(1.dp, border, RoundedCornerShape(8.dp))
+    ) {
+      val padX = 10.dp.toPx()
+      val lineH = 4.5.dp.toPx()
+      val usableW = size.width - padX * 2f
+      val ys = listOf(size.height * 0.22f, size.height * 0.50f, size.height * 0.78f)
+      val r = CornerRadius(lineH / 2f, lineH / 2f)
+
+      if (perPage) {
+        // Sequential top -> bottom: lines 1 & 2 revealed, line 3 hidden
+        drawRoundRect(ink.copy(alpha = 0.8f), Offset(padX, ys[0] - lineH / 2f), Size(usableW, lineH), r)
+        drawRoundRect(accent, Offset(padX, ys[1] - lineH / 2f), Size(usableW, lineH), r)
+        drawRoundRect(mutedBar, Offset(padX, ys[2] - lineH / 2f), Size(usableW, lineH), r)
+      } else {
+        // Any ayah: line 1 hidden, middle line tapped & revealed, line 3 hidden
+        drawRoundRect(mutedBar, Offset(padX, ys[0] - lineH / 2f), Size(usableW, lineH), r)
+        drawRoundRect(accent, Offset(padX, ys[1] - lineH / 2f), Size(usableW, lineH), r)
+        drawRoundRect(mutedBar, Offset(padX, ys[2] - lineH / 2f), Size(usableW, lineH), r)
+        drawCircle(
+          color = accent.copy(alpha = 0.25f),
+          radius = 7.dp.toPx(),
+          center = Offset(size.width * 0.5f, ys[1])
+        )
+      }
+    }
+  }
+
+  @Composable
+  private fun GestureIconTile(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit,
+    modifier: Modifier = Modifier
+  ) {
+    val bg = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface
+    val border = if (selected) accent.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val contentColor = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+      modifier = modifier
+        .height(38.dp)
+        .clip(RoundedCornerShape(10.dp))
+        .background(bg)
+        .border(1.dp, border, RoundedCornerShape(10.dp))
+        .clickable(role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 9.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+      icon(contentColor)
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        fontSize = 11.5.sp,
+        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+        color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+
+  @Composable
+  private fun TuneSlidersGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+      val stroke = 1.5.dp.toPx()
+      val y1 = size.height * 0.30f
+      val y2 = size.height * 0.70f
+      drawLine(tint, Offset(0f, y1), Offset(size.width, y1), stroke, StrokeCap.Round)
+      drawLine(tint, Offset(0f, y2), Offset(size.width, y2), stroke, StrokeCap.Round)
+      drawCircle(tint, radius = 2.1.dp.toPx(), center = Offset(size.width * 0.32f, y1))
+      drawCircle(tint, radius = 2.1.dp.toPx(), center = Offset(size.width * 0.70f, y2))
+    }
+  }
+
+  @Composable
+  private fun RevealLineGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+      val h = 2.4.dp.toPx()
+      val r = CornerRadius(h / 2f, h / 2f)
+      drawRoundRect(tint, Offset(size.width * 0.1f, size.height * 0.25f), Size(size.width * 0.8f, h), r)
+      drawRoundRect(tint.copy(alpha = 0.35f), Offset(size.width * 0.1f, size.height * 0.62f), Size(size.width * 0.8f, h), r)
+    }
+  }
+
+  @Composable
+  private fun StepWordGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+      val h = 3.2.dp.toPx()
+      val y = size.height / 2f - h / 2f
+      val gap = 2.dp.toPx()
+      val w = (size.width - gap * 2f) / 3f
+      val r = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+      drawRoundRect(tint, Offset(0f, y), Size(w, h), r)
+      drawRoundRect(tint, Offset(w + gap, y), Size(w, h), r)
+      drawRoundRect(tint.copy(alpha = 0.3f), Offset((w + gap) * 2f, y), Size(w, h), r)
+    }
+  }
+
+  @Composable
+  private fun StreamWordsGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+      val cy = size.height / 2f
+      drawCircle(tint, radius = 2.dp.toPx(), center = Offset(size.width * 0.16f, cy))
+      drawCircle(tint.copy(alpha = 0.7f), radius = 2.dp.toPx(), center = Offset(size.width * 0.44f, cy))
+      val arrow = Path().apply {
+        moveTo(size.width * 0.68f, cy - 3.dp.toPx())
+        lineTo(size.width * 0.90f, cy)
+        lineTo(size.width * 0.68f, cy + 3.dp.toPx())
+      }
+      drawPath(arrow, tint, style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
+    }
+  }
+
+  @Composable
+  private fun PeekEyeGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+      val path = Path().apply {
+        moveTo(size.width * 0.08f, size.height * 0.5f)
+        quadraticTo(size.width * 0.5f, size.height * 0.10f, size.width * 0.92f, size.height * 0.5f)
+        quadraticTo(size.width * 0.5f, size.height * 0.90f, size.width * 0.08f, size.height * 0.5f)
+        close()
+      }
+      drawPath(path, tint, style = Stroke(width = 1.5.dp.toPx()))
+      drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(size.width * 0.5f, size.height * 0.5f))
+    }
+  }
+
+  @Composable
+  private fun RevealUntilGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+      val h = 2.2.dp.toPx()
+      val r = CornerRadius(h / 2f, h / 2f)
+      drawRoundRect(tint, Offset(size.width * 0.1f, size.height * 0.16f), Size(size.width * 0.8f, h), r)
+      drawRoundRect(tint, Offset(size.width * 0.1f, size.height * 0.44f), Size(size.width * 0.8f, h), r)
+      // Down pointer indicating "down to here"
+      val arrow = Path().apply {
+        moveTo(size.width * 0.32f, size.height * 0.72f)
+        lineTo(size.width * 0.50f, size.height * 0.92f)
+        lineTo(size.width * 0.68f, size.height * 0.72f)
+      }
+      drawPath(arrow, tint, style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
+    }
+  }
+
+  @Composable
+  private fun OffSlashGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+      val stroke = 1.5.dp.toPx()
+      val radius = size.minDimension * 0.38f
+      drawCircle(tint, radius = radius, style = Stroke(width = stroke))
+      drawLine(
+        color = tint,
+        start = Offset(size.width * 0.24f, size.height * 0.24f),
+        end = Offset(size.width * 0.76f, size.height * 0.76f),
+        strokeWidth = stroke,
+        cap = StrokeCap.Round
+      )
+    }
+  }
+
+  @Composable
+  private fun SegmentedPill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+  ) {
+    val bg = if (selected) {
+      accent.copy(alpha = 0.16f)
+    } else {
+      MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+    }
+    val borderColor = if (selected) accent.copy(alpha = 0.55f) else Color.Transparent
+    val textColor = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+      modifier = modifier
+        .height(32.dp)
+        .clip(RoundedCornerShape(9.dp))
+        .background(bg)
+        .border(1.dp, borderColor, RoundedCornerShape(9.dp))
+        .alpha(if (enabled) 1f else 0.38f)
+        .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 6.dp),
+      contentAlignment = Alignment.Center
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = textColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+
+  @Composable
+  private fun CompactToggleRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
@@ -1232,34 +1203,28 @@ class HafizOptionsSheetWrapper(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .clickable { onCheckedChange(!checked) }
+        .clickable(role = Role.Switch) { onCheckedChange(!checked) }
         .padding(vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .size(30.dp)
-          .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-      ) {
-        Text(
-          text = badgeText,
-          fontSize = 15.sp,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-      }
-      Spacer(modifier = Modifier.width(12.dp))
       Text(
         text = title,
         style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f)
       )
-      Switch(checked = checked, onCheckedChange = onCheckedChange)
+      Spacer(modifier = Modifier.width(10.dp))
+      Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange
+      )
     }
   }
 
   companion object {
-    private const val MAX_FIRST_WORDS = 5
+    private const val MAX_FIRST_WORDS = 3
   }
 }

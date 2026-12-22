@@ -196,6 +196,11 @@ open class AyahImageTrackerItem @JvmOverloads constructor(
     return true
   }
 
+  override fun endHafizLongPress() {
+    ayahView.stopHafizPeek()
+    ayahView.stopHafizContinuousReveal()
+  }
+
   override fun revealNextHafizPageAyah(page: Int): Boolean {
     if (this.page != page || !ayahView.isHafizModeEnabled) return false
     ayahView.revealNextHafizPageAyah()
@@ -214,11 +219,16 @@ open class AyahImageTrackerItem @JvmOverloads constructor(
       HafizPageAction.REVEAL_ALL -> ayahView.revealAllHafizAyahs()
       HafizPageAction.HIDE_ALL -> ayahView.hideAllHafizAyahs()
       HafizPageAction.REVEAL_FIRST_WORD -> ayahView.revealFirstWordOfEachAyah()
+      HafizPageAction.STEP_NEXT_WORD -> ayahView.revealNextHafizPageWord()
+      HafizPageAction.STEP_NEXT_AYAH -> ayahView.revealNextHafizPageAyah()
+      HafizPageAction.STEP_UNDO -> ayahView.hidePreviousHafizPageAyah()
     }
     return true
   }
 
   override fun getHafizProgress(): HafizPageProgress = ayahView.hafizProgress
+
+  override fun getActiveHafizAyah(): SuraAyah? = ayahView.activeHafizAyah
 
   override fun setOnHafizProgressChangedListener(listener: ((HafizPageProgress) -> Unit)?) {
     ayahView.setOnHafizProgressChangedListener(

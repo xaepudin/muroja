@@ -14,7 +14,12 @@ CREATE TABLE hifz_entries (
   last_reviewed_at INTEGER NOT NULL DEFAULT 0,
   next_review_at INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL DEFAULT 0,
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  stability_days REAL NOT NULL DEFAULT 0.0,
+  ease_factor REAL NOT NULL DEFAULT 2.2,
+  lapse_count INTEGER NOT NULL DEFAULT 0,
+  streak INTEGER NOT NULL DEFAULT 0,
+  daily_goal_pages REAL NOT NULL DEFAULT 0.0
 );
 
 CREATE INDEX hifz_entries_pages
@@ -40,7 +45,12 @@ SELECT
   last_reviewed_at,
   next_review_at,
   created_at,
-  note
+  note,
+  stability_days,
+  ease_factor,
+  lapse_count,
+  streak,
+  daily_goal_pages
 FROM hifz_entries
 ORDER BY created_at DESC, _id DESC;
 
@@ -61,7 +71,12 @@ SELECT
   last_reviewed_at,
   next_review_at,
   created_at,
-  note
+  note,
+  stability_days,
+  ease_factor,
+  lapse_count,
+  streak,
+  daily_goal_pages
 FROM hifz_entries
 WHERE _id = ?;
 
@@ -82,7 +97,12 @@ SELECT
   last_reviewed_at,
   next_review_at,
   created_at,
-  note
+  note,
+  stability_days,
+  ease_factor,
+  lapse_count,
+  streak,
+  daily_goal_pages
 FROM hifz_entries
 WHERE start_page <= ? AND end_page >= ?
 ORDER BY (end_page - start_page) ASC, created_at DESC;
@@ -103,9 +123,14 @@ INSERT INTO hifz_entries(
   last_reviewed_at,
   next_review_at,
   created_at,
-  note
+  note,
+  stability_days,
+  ease_factor,
+  lapse_count,
+  streak,
+  daily_goal_pages
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 lastInsertedHifzEntryId:
 SELECT last_insert_rowid();
@@ -117,14 +142,19 @@ SET
   strength = ?,
   review_count = ?,
   last_reviewed_at = ?,
-  next_review_at = ?
+  next_review_at = ?,
+  stability_days = ?,
+  ease_factor = ?,
+  lapse_count = ?,
+  streak = ?
 WHERE _id = ?;
 
 updateHifzEntryDetails:
 UPDATE hifz_entries
 SET
   title = ?,
-  note = ?
+  note = ?,
+  daily_goal_pages = ?
 WHERE _id = ?;
 
 deleteHifzEntry:

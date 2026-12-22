@@ -1,0 +1,44 @@
+ALTER TABLE hifz_entries ADD COLUMN stability_days REAL NOT NULL DEFAULT 0.0;
+ALTER TABLE hifz_entries ADD COLUMN ease_factor REAL NOT NULL DEFAULT 2.2;
+ALTER TABLE hifz_entries ADD COLUMN lapse_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hifz_entries ADD COLUMN streak INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hifz_entries ADD COLUMN daily_goal_pages REAL NOT NULL DEFAULT 0.0;
+
+CREATE TABLE IF NOT EXISTS hifz_weak_ayahs (
+  _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  sura INTEGER NOT NULL,
+  ayah INTEGER NOT NULL,
+  tag TEXT NOT NULL DEFAULT 'GENERAL',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  resolved_at INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(sura, ayah)
+);
+
+CREATE INDEX IF NOT EXISTS hifz_weak_ayahs_active
+  ON hifz_weak_ayahs(resolved_at, sura, ayah);
+
+CREATE TABLE IF NOT EXISTS hifz_review_logs (
+  _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  entry_id INTEGER NOT NULL,
+  strength INTEGER NOT NULL,
+  reviewed_at INTEGER NOT NULL,
+  pages_count INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX IF NOT EXISTS hifz_review_logs_date
+  ON hifz_review_logs(reviewed_at DESC);
+
+ALTER TABLE collections ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE collections ADD COLUMN is_wird INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE collection_entries ADD COLUMN target_count INTEGER NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS collection_wird_checks (
+  entry_id INTEGER NOT NULL,
+  day_key TEXT NOT NULL,
+  completed_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(entry_id, day_key)
+);
+
+CREATE INDEX IF NOT EXISTS collection_wird_checks_day
+  ON collection_wird_checks(day_key);

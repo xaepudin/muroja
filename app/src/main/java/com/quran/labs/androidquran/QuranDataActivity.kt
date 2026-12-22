@@ -33,7 +33,6 @@ import com.quran.labs.androidquran.service.util.ServiceIntentHelper
 import com.quran.labs.androidquran.ui.PagerActivity
 import com.quran.labs.androidquran.ui.QuranActivity
 import com.quran.labs.androidquran.ui.collection.CollectionReadingActivity
-import com.quran.labs.androidquran.ui.collection.CollectionsActivity
 import com.quran.labs.androidquran.ui.helpers.QuranNavigator
 import com.quran.labs.androidquran.ui.whatsnew.AnnouncementActivity
 import com.quran.labs.androidquran.util.QuranFileUtils
@@ -545,7 +544,7 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
     if (collectionId > 0L) {
       startActivity(CollectionReadingActivity.intent(this, collectionId))
     } else {
-      startActivity(CollectionsActivity.intent(this))
+      startActivity(QuranActivity.openCollectionsTabIntent(this))
     }
   }
 
@@ -599,7 +598,7 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
         Intent(this, AyahSearchActivity::class.java)
       }
       ShortcutsActivity.ACTION_COLLECTIONS -> {
-        CollectionsActivity.intent(this)
+        QuranActivity.openCollectionsTabIntent(this)
       }
       ShortcutsActivity.ACTION_JUMP_TO -> {
         Intent(this, ShowJumpFragmentActivity::class.java)

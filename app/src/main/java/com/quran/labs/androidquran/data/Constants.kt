@@ -68,6 +68,7 @@ object Constants {
   const val PREF_HAFIZ_AYAH_LONG_PRESS_STYLE = "hafizAyahLongPressStyle"
   const val PREF_HAFIZ_COVER_STYLE = "hafizCoverStyle"
   const val PREF_HAFIZ_KEEP_NAV_BAR = "hafizKeepNavBar"
+  const val PREF_HAFIZ_PRACTICE_MODE = "hafizPracticeMode"
   const val PREF_AYAH_BEFORE_TRANSLATION = "ayahBeforeTranslation"
   const val PREF_USE_DYSLEXIC_FONT = "useDyslexicFont"
   const val PREF_SPLIT_PAGE_AND_TRANSLATION = "splitPageAndTranslation"

@@ -3,6 +3,9 @@
   <cache-path
       name="sync-reports"
       path="sync-reports/" />
+  <cache-path
+      name="share-cards"
+      path="share-cards/" />
   <external-files-path
       name="backups"
       path="backups/" />

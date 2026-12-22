@@ -109,6 +109,10 @@ class AyahSplitConsolidationTrackerItem(
     return imageTrackerItem.getHafizProgress()
   }
 
+  override fun getActiveHafizAyah(): SuraAyah? {
+    return imageTrackerItem.getActiveHafizAyah()
+  }
+
   override fun setOnHafizProgressChangedListener(listener: ((HafizPageProgress) -> Unit)?) {
     imageTrackerItem.setOnHafizProgressChangedListener(listener)
   }

@@ -4,38 +4,66 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.graphics.Color
+import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
-import android.view.LayoutInflater
+import android.view.HapticFeedbackConstants
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.ImageButton
-import android.widget.ImageView
-import android.widget.PopupMenu
-import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.snackbar.Snackbar
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
 import com.quran.data.source.PageProvider
@@ -47,33 +75,23 @@ import com.quran.labs.androidquran.ayahsearch.AyahSearchAdapter
 import com.quran.labs.androidquran.ayahsearch.AyahSearchResult
 import com.quran.labs.androidquran.ayahsearch.AyahSearchTranslationRepository
 import com.quran.labs.androidquran.ayahsearch.LafziSearchRepository
-import com.quran.labs.androidquran.common.audio.model.QariItem
-import com.quran.labs.androidquran.common.audio.model.playback.AudioRequest
-import com.quran.labs.androidquran.common.audio.model.playback.AudioStatus
-import com.quran.labs.androidquran.common.audio.model.playback.PlaybackStatus
-import com.quran.labs.androidquran.common.audio.repository.AudioStatusRepository
-import com.quran.labs.androidquran.common.audio.repository.CurrentQariManager
-import com.quran.labs.androidquran.common.audio.util.QariUtil
+import com.quran.labs.androidquran.ayahsearch.TranslationFootnoteParser
+import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.data.HafizCoverStyle
 import com.quran.labs.androidquran.data.QuranDisplayData
-import com.quran.labs.androidquran.feature.reading.presenter.AudioPresenter
-import com.quran.labs.androidquran.feature.reading.presenter.AudioPresenterScreen
 import com.quran.labs.androidquran.presenter.data.ReaderReadinessTracker
-import com.quran.labs.androidquran.service.AudioService
-import com.quran.labs.androidquran.service.QuranDownloadService
-import com.quran.labs.androidquran.service.util.DefaultDownloadReceiver
-import com.quran.labs.androidquran.service.util.QuranDownloadNotifier
 import com.quran.labs.androidquran.ui.helpers.QuranNavigator
-import com.quran.labs.androidquran.util.AudioUtils
 import com.quran.labs.androidquran.util.QuranFileUtils
 import com.quran.labs.androidquran.util.QuranScreenInfo
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.mobile.collection.AyahCollectionDao
+import com.quran.mobile.collection.HifzEntryDao
 import com.quran.mobile.collection.model.AyahCollection
 import com.quran.mobile.collection.model.AyahCollectionEntry
 import com.quran.mobile.feature.share.R as ShareR
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -81,18 +99,16 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
- * Dedicated reading view for every ayah in a collection.
- *
- * Ayahs from all entries are expanded, de-duplicated in entry order, loaded via batched queries
- * concurrently with optional translations, and displayed in either Card or Continuous Mushaf mode
- * with live controls for audio playback, Hifz hide/reveal, translation, text size, and quick entry
- * navigation.
+ * Option 1 · Unified Collection Workspace (`Read | Entries` switcher):
+ * - Single calm destination for both reading a collection and managing its entries.
+ * - Visible horizontal action strip with zero hidden overflow menus.
+ * - Inline Daily Wird progress counters (`0 / 3 read` -> `✓ 3 / 3`) and Hifz self-test mode.
+ * - Embedded Entries list with 2-line Arabic ayah previews, drag reorder, and swipe-to-delete.
  */
-class CollectionReadingActivity : AppCompatActivity(),
-  AudioPresenterScreen,
-  DefaultDownloadReceiver.SimpleDownloadListener {
+class CollectionReadingActivity : AppCompatActivity() {
 
   @Inject lateinit var collectionDao: AyahCollectionDao
+  @Inject lateinit var hifzEntryDao: HifzEntryDao
   @Inject lateinit var lafziSearchRepository: LafziSearchRepository
   @Inject lateinit var translationRepository: AyahSearchTranslationRepository
   @Inject lateinit var pageProvider: PageProvider
@@ -103,34 +119,29 @@ class CollectionReadingActivity : AppCompatActivity(),
   @Inject lateinit var quranNavigatorFactory: QuranNavigator.Factory
   @Inject lateinit var quranSettings: QuranSettings
   @Inject lateinit var readerReadinessTracker: ReaderReadinessTracker
-  @Inject lateinit var audioPresenter: AudioPresenter
-  @Inject lateinit var audioStatusRepository: AudioStatusRepository
-  @Inject lateinit var currentQariManager: CurrentQariManager
-  @Inject lateinit var qariUtil: QariUtil
-  @Inject lateinit var audioUtils: AudioUtils
 
   private val quranNavigator by lazy { quranNavigatorFactory.create(this) }
   private lateinit var mushafSnippetLoader: MushafAyahSnippetLoader
 
+  private lateinit var rootView: View
   private lateinit var toolbar: Toolbar
   private lateinit var sheetHost: ViewGroup
+  private lateinit var unifiedControlsView: ComposeView
   private lateinit var readingList: RecyclerView
+  private lateinit var entriesListEmbedded: RecyclerView
   private lateinit var layoutManager: LinearLayoutManager
   private lateinit var adapter: AyahSearchAdapter
+  private lateinit var entriesAdapter: CollectionEntriesAdapter
+  private lateinit var itemTouchHelper: ItemTouchHelper
   private lateinit var progress: ProgressBar
   private lateinit var emptyView: View
   private lateinit var collectionNoteView: TextView
+  private lateinit var audioBar: View
 
-  private lateinit var chipLayout: View
-  private lateinit var chipLayoutLabel: TextView
-  private lateinit var chipLayoutChevron: ImageView
-  private lateinit var chipScript: View
-  private lateinit var chipScriptLabel: TextView
-  private lateinit var chipScriptChevron: ImageView
-  private lateinit var chipTranslation: TextView
-  private lateinit var chipTextSize: View
-  private lateinit var chipTextSizeLabel: TextView
-  private var textSizePopup: PopupWindow? = null
+  private lateinit var wirdBar: View
+  private lateinit var wirdProgressText: TextView
+  private lateinit var wirdProgressBar: LinearProgressIndicator
+  private lateinit var wirdResetButton: View
 
   private lateinit var hifzBar: View
   private lateinit var hifzProgressText: TextView
@@ -138,21 +149,9 @@ class CollectionReadingActivity : AppCompatActivity(),
   private lateinit var chipHifzRevealAll: TextView
   private lateinit var chipHifzHideAll: TextView
 
-  private lateinit var audioBar: View
-  private lateinit var audioQariContainer: View
-  private lateinit var audioTitle: TextView
-  private lateinit var audioSubtitle: TextView
-  private lateinit var audioLoadingSpinner: ProgressBar
-  private lateinit var audioBtnRepeat: ImageButton
-  private lateinit var audioBtnPrev: ImageButton
-  private lateinit var audioBtnPlayPause: ImageButton
-  private lateinit var audioBtnNext: ImageButton
-  private lateinit var audioBtnStop: ImageButton
-
-  private var downloadReceiver: DefaultDownloadReceiver? = null
   private var bottomInsetPx = 0
-
   private var collectionId: Long = -1
+  private var currentCollection: AyahCollection? = null
   private var currentSort: CollectionEntrySort = CollectionEntrySort.MANUAL
   private var showTranslation = true
   private var readingMode: CollectionReadingMode = CollectionReadingMode.CONTINUOUS
@@ -162,17 +161,26 @@ class CollectionReadingActivity : AppCompatActivity(),
   private var textSizeSp = 24
   private var translationsLoaded = false
   private var loadedIds: List<Int> = emptyList()
+  private var loadedResults: List<AyahSearchResult> = emptyList()
   private var orderedGroups: List<AyahGroupHeader> = emptyList()
   private var orderedEntries: List<AyahCollectionEntry> = emptyList()
+  private var rawEntries: List<AyahCollectionEntry> = emptyList()
   private var entryByFirstAyahId: Map<Int, AyahCollectionEntry> = emptyMap()
+  private var resultsByGroupIndex: Map<Int, List<AyahSearchResult>> = emptyMap()
+  private var wirdCountsByEntryId: Map<Long, Int> = emptyMap()
 
-  private var playingEntryIndex = -1
-  private var isAudioSessionActive = false
-  private var sawPlaybackForCurrentEntry = false
-  private var repeatCurrentEntry = false
-  private var isDownloadingAudio = false
-  private var lastPlaybackStatus: PlaybackStatus? = null
-  private var lastScrolledAyah: SuraAyah? = null
+  private var isReorderMode = false
+  private var isDragging = false
+  private var didMoveDuringDrag = false
+  private var loadJob: Job? = null
+  private lateinit var reorderBackCallback: OnBackPressedCallback
+
+  // Compose reactive UI state for the unified switcher + visible action strip
+  private val activeTabState = mutableStateOf(TAB_READ)
+  private val entryCountState = mutableIntStateOf(0)
+  private val groupCountState = mutableIntStateOf(0)
+  private val hifzModeState = mutableStateOf(false)
+  private val reorderModeState = mutableStateOf(false)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -187,6 +195,8 @@ class CollectionReadingActivity : AppCompatActivity(),
       finish()
       return
     }
+    val initialTab = intent.getStringExtra(EXTRA_INITIAL_TAB)
+    activeTabState.value = if (initialTab == TAB_ENTRIES) TAB_ENTRIES else TAB_READ
 
     currentSort = CollectionEntrySort.fromKey(quranSettings.getCollectionSortOrder(collectionId))
     showTranslation = quranSettings.isCollectionReadingShowTranslation()
@@ -200,25 +210,26 @@ class CollectionReadingActivity : AppCompatActivity(),
       quranScreenInfo = quranScreenInfo
     )
 
+    rootView = findViewById(R.id.root)
     toolbar = findViewById(R.id.toolbar)
     setSupportActionBar(toolbar)
     supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
     sheetHost = findViewById(R.id.reading_sheet_host)
+    unifiedControlsView = findViewById(R.id.reading_unified_controls)
     readingList = findViewById(R.id.reading_list)
+    entriesListEmbedded = findViewById(R.id.entries_list_embedded)
     progress = findViewById(R.id.reading_progress)
     emptyView = findViewById(R.id.reading_empty)
     collectionNoteView = findViewById(R.id.reading_collection_note)
+    audioBar = findViewById(R.id.collection_audio_bar)
+    audioBar.visibility = View.GONE
 
-    chipLayout = findViewById(R.id.chip_layout)
-    chipLayoutLabel = findViewById(R.id.chip_layout_label)
-    chipLayoutChevron = findViewById(R.id.chip_layout_chevron)
-    chipScript = findViewById(R.id.chip_script)
-    chipScriptLabel = findViewById(R.id.chip_script_label)
-    chipScriptChevron = findViewById(R.id.chip_script_chevron)
-    chipTranslation = findViewById(R.id.chip_translation)
-    chipTextSize = findViewById(R.id.chip_text_size)
-    chipTextSizeLabel = findViewById(R.id.chip_text_size_label)
+    wirdBar = findViewById(R.id.reading_wird_bar)
+    wirdBar.visibility = View.GONE
+    wirdProgressText = findViewById(R.id.reading_wird_progress_text)
+    wirdProgressBar = findViewById(R.id.reading_wird_progress_bar)
+    wirdResetButton = findViewById(R.id.reading_wird_reset)
 
     hifzBar = findViewById(R.id.reading_hifz_bar)
     hifzProgressText = findViewById(R.id.hifz_progress_text)
@@ -226,16 +237,16 @@ class CollectionReadingActivity : AppCompatActivity(),
     chipHifzRevealAll = findViewById(R.id.chip_hifz_reveal_all)
     chipHifzHideAll = findViewById(R.id.chip_hifz_hide_all)
 
-    audioBar = findViewById(R.id.collection_audio_bar)
-    audioQariContainer = findViewById(R.id.audio_qari_container)
-    audioTitle = findViewById(R.id.audio_now_playing_title)
-    audioSubtitle = findViewById(R.id.audio_now_playing_subtitle)
-    audioLoadingSpinner = findViewById(R.id.audio_loading_spinner)
-    audioBtnRepeat = findViewById(R.id.audio_btn_repeat)
-    audioBtnPrev = findViewById(R.id.audio_btn_prev)
-    audioBtnPlayPause = findViewById(R.id.audio_btn_play_pause)
-    audioBtnNext = findViewById(R.id.audio_btn_next)
-    audioBtnStop = findViewById(R.id.audio_btn_stop)
+    findViewById<View>(R.id.reading_empty_add_button).setOnClickListener {
+      showAddRangeDialog()
+    }
+
+    reorderBackCallback = object : OnBackPressedCallback(false) {
+      override fun handleOnBackPressed() {
+        setReorderMode(false)
+      }
+    }
+    onBackPressedDispatcher.addCallback(this, reorderBackCallback)
 
     adapter = AyahSearchAdapter(
       context = this,
@@ -245,9 +256,12 @@ class CollectionReadingActivity : AppCompatActivity(),
       mushafSnippetLoader = mushafSnippetLoader,
       coroutineScope = lifecycleScope,
       onResultClick = ::openResultOrEntry,
-      onCopyClick = ::copyAyah,
-      onGroupOpenClick = ::openEntryRange,
-      onGroupPlayClick = ::playEntryAt,
+      onCopyClick = null,
+      onGroupOpenClick = null,
+      onGroupPlayClick = null,
+      onGroupShareClick = null,
+      onGroupWirdTap = null,
+      onFootnoteTap = ::showFootnotesSheet,
       onHifzProgressChanged = ::updateHifzProgress
     )
     adapter.showTranslation = showTranslation
@@ -261,17 +275,49 @@ class CollectionReadingActivity : AppCompatActivity(),
     readingList.layoutManager = layoutManager
     readingList.adapter = adapter
 
-    setupControlsChips()
-    setupHifzBar()
-    setupAudioBar()
+    entriesAdapter = CollectionEntriesAdapter(
+      quranInfo = quranInfo,
+      quranDisplayData = quranDisplayData,
+      onClick = ::onEmbeddedEntryClicked,
+      onOpenInReader = ::openEntryInMushaf,
+      onAddToHifz = { entry ->
+        CollectionToHifz.addEntry(this, quranInfo, hifzEntryDao, entry)
+      },
+      onRename = { entry ->
+        CollectionDialogs.showRenameEntry(this, collectionDao, entry)
+      },
+      onEditRange = { entry ->
+        CollectionDialogs.showRangeEntryDialog(
+          activity = this,
+          dao = collectionDao,
+          quranInfo = quranInfo,
+          quranDisplayData = quranDisplayData,
+          collectionId = collectionId,
+          existingEntry = entry,
+          lafziSearchRepository = lafziSearchRepository,
+          showWirdCount = false
+        )
+      },
+      onDelete = { entry ->
+        CollectionDialogs.showDeleteEntry(this, collectionDao, entry)
+      },
+      onStartDrag = { holder ->
+        itemTouchHelper.startDrag(holder)
+      }
+    )
+    entriesListEmbedded.layoutManager = LinearLayoutManager(this)
+    entriesListEmbedded.adapter = entriesAdapter
+    setupEntriesReorderAndSwipe()
 
-    val root = findViewById<View>(R.id.root)
-    ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
+    setupUnifiedControls()
+    setupHifzBar()
+
+    ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, windowInsets ->
       val insets = windowInsets.getInsets(
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       )
       bottomInsetPx = insets.bottom
-      root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+      rootView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
         topMargin = insets.top
         leftMargin = insets.left
         rightMargin = insets.right
@@ -280,39 +326,18 @@ class CollectionReadingActivity : AppCompatActivity(),
       windowInsets
     }
 
-    observeAudioStatus()
-    loadCollection()
+    observeCollectionAndEntries()
+    applyActiveTabVisibility()
   }
 
   override fun onStart() {
     super.onStart()
     adapter.hifzCoverStyle = HafizCoverStyle.fromKey(quranSettings.hafizCoverStyle)
     adapter.hifzShowAyahNumbers = quranSettings.isHafizShowAyahNumbers
-    audioPresenter.bind(this)
-    val receiver = DefaultDownloadReceiver(this, QuranDownloadService.DOWNLOAD_TYPE_AUDIO).apply {
-      setCanCancelDownload(true)
-      setListener(this@CollectionReadingActivity)
-    }
-    LocalBroadcastManager.getInstance(this).registerReceiver(
-      receiver,
-      IntentFilter(QuranDownloadNotifier.ProgressIntent.INTENT_NAME)
-    )
-    downloadReceiver = receiver
-  }
-
-  override fun onStop() {
-    downloadReceiver?.let { receiver ->
-      receiver.setListener(null)
-      LocalBroadcastManager.getInstance(this).unregisterReceiver(receiver)
-    }
-    downloadReceiver = null
-    audioPresenter.unbind(this)
-    super.onStop()
   }
 
   override fun onDestroy() {
-    textSizePopup?.dismiss()
-    textSizePopup = null
+    loadJob?.cancel()
     if (::mushafSnippetLoader.isInitialized) {
       mushafSnippetLoader.clear()
     }
@@ -324,154 +349,670 @@ class CollectionReadingActivity : AppCompatActivity(),
     return true
   }
 
-  override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-    val activeTint = ContextCompat.getColor(this, R.color.accent_navy_gold)
-    val defaultTint = ContextCompat.getColor(this, R.color.toolbar_icon_tint)
-
-    menu.findItem(R.id.action_play_collection)?.let { item ->
-      item.isVisible = orderedEntries.isNotEmpty()
-      val iconRes = if (isAudioSessionActive && lastPlaybackStatus == PlaybackStatus.PLAYING) {
-        R.drawable.ic_pause_24
-      } else {
-        R.drawable.ic_play_arrow_24
-      }
-      val drawable = ContextCompat.getDrawable(this, iconRes)?.mutate()
-      if (drawable != null) {
-        DrawableCompat.setTint(drawable, if (isAudioSessionActive) activeTint else defaultTint)
-        item.icon = drawable
-      }
-    }
-
-    menu.findItem(R.id.action_toggle_hifz)?.let { item ->
-      item.isVisible = orderedEntries.isNotEmpty()
-      val iconRes = if (hifzMode) R.drawable.ic_hafiz_mode_on else R.drawable.ic_hafiz_mode
-      val drawable = ContextCompat.getDrawable(this, iconRes)?.mutate()
-      if (drawable != null) {
-        DrawableCompat.setTint(drawable, if (hifzMode) activeTint else defaultTint)
-        item.icon = drawable
-      }
-    }
-
-    menu.findItem(R.id.action_jump_entry)?.let { item ->
-      item.isVisible = orderedGroups.size >= 2
-      val drawable = item.icon?.mutate()
-      if (drawable != null) {
-        DrawableCompat.setTint(drawable, defaultTint)
-        item.icon = drawable
-      }
-    }
-
-    menu.findItem(R.id.action_sort_entries)?.let { item ->
-      item.isVisible = orderedEntries.size >= 2
-      val isSorted = currentSort != CollectionEntrySort.MANUAL
-      val drawable = item.icon?.mutate()
-      if (drawable != null) {
-        DrawableCompat.setTint(drawable, if (isSorted) activeTint else defaultTint)
-        item.icon = drawable
-      }
-    }
-
-    return super.onPrepareOptionsMenu(menu)
-  }
-
   override fun onOptionsItemSelected(item: MenuItem): Boolean {
-    when (item.itemId) {
-      android.R.id.home -> {
+    if (item.itemId == android.R.id.home) {
+      if (isReorderMode) {
+        setReorderMode(false)
+      } else {
         finish()
-        return true
       }
-
-      R.id.action_play_collection -> {
-        if (orderedEntries.isNotEmpty()) {
-          if (isAudioSessionActive) {
-            togglePlayPause()
-          } else {
-            playEntryAt(0)
-          }
-        }
-        return true
-      }
-
-      R.id.action_toggle_hifz -> {
-        toggleHifzMode()
-        return true
-      }
-
-      R.id.action_jump_entry -> {
-        showJumpToEntrySheet()
-        return true
-      }
-
-      R.id.action_sort_entries -> {
-        showSortMenu()
-        return true
-      }
+      return true
     }
     return super.onOptionsItemSelected(item)
   }
 
-  private fun setupControlsChips() {
-    chipLayout.setOnClickListener { showLayoutMenu() }
-    chipScript.setOnClickListener { showScriptMenu() }
-    chipTranslation.setOnClickListener { toggleTranslation() }
-    chipTextSize.setOnClickListener { showTextSizePopup() }
-    updateControlsChips()
+  private fun setupUnifiedControls() {
+    unifiedControlsView.setViewCompositionStrategy(
+      ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
+    )
+    unifiedControlsView.setContent {
+      QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
+        UnifiedControlsBar()
+      }
+    }
   }
 
-  private fun updateControlsChips() {
-    val activeColor = ContextCompat.getColor(this, R.color.accent_navy_gold)
-    val defaultTextColor = ContextCompat.getColor(this, R.color.text_primary)
-    val defaultIconColor = ContextCompat.getColor(this, R.color.sura_details_color)
+  @Composable
+  private fun UnifiedControlsBar() {
+    val activeTab by activeTabState
+    val entryCount by entryCountState
+    val groupCount by groupCountState
+    val isHifz by hifzModeState
+    val isReordering by reorderModeState
+    val useDark = isSystemInDarkTheme()
+    val emerald = if (useDark) Color(0xFF38C28F) else Color(0xFF187A59)
 
-    val layoutLabelRes = when (readingMode) {
-      CollectionReadingMode.CARDS -> R.string.collection_reading_mode_cards
-      CollectionReadingMode.CONTINUOUS -> R.string.collection_reading_mode_continuous
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .background(colorResource(R.color.toolbar))
+        .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+      // Segmented Switcher: Read | Entries (N)
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (useDark) 0.45f else 0.7f),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(3.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          SegmentTabButton(
+            label = stringResource(R.string.collection_tab_read),
+            selected = activeTab == TAB_READ,
+            accent = emerald,
+            onClick = { switchTab(TAB_READ) },
+            modifier = Modifier.weight(1f)
+          )
+          val entriesLabel = if (entryCount > 0) {
+            "${stringResource(R.string.collection_tab_entries)} ($entryCount)"
+          } else {
+            stringResource(R.string.collection_tab_entries)
+          }
+          SegmentTabButton(
+            label = entriesLabel,
+            selected = activeTab == TAB_ENTRIES,
+            accent = emerald,
+            onClick = { switchTab(TAB_ENTRIES) },
+            modifier = Modifier.weight(1f)
+          )
+        }
+      }
+
+      // Visible Horizontal Action Strip (zero hidden overflow!)
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        if (activeTab == TAB_READ) {
+          ActionChipPill(
+            label = stringResource(R.string.collection_reading_display_settings),
+            active = false,
+            filled = false,
+            accent = emerald,
+            onClick = ::showAppearanceSheet
+          )
+          if (entryCount > 0) {
+            ActionChipPill(
+              label = stringResource(R.string.collection_action_hifz),
+              active = isHifz,
+              filled = false,
+              accent = emerald,
+              onClick = ::toggleHifzMode
+            )
+          }
+          if (groupCount >= 2) {
+            ActionChipPill(
+              label = stringResource(R.string.collection_action_jump),
+              active = false,
+              filled = false,
+              accent = emerald,
+              onClick = ::showJumpToEntrySheet
+            )
+          }
+          ActionChipPill(
+            label = stringResource(R.string.collection_action_settings),
+            active = false,
+            filled = false,
+            accent = emerald,
+            onClick = {
+              currentCollection?.let {
+                CollectionDialogs.showRenameCollection(
+                  this@CollectionReadingActivity,
+                  collectionDao,
+                  it
+                )
+              }
+            }
+          )
+        } else {
+          ActionChipPill(
+            label = "+ ${stringResource(R.string.collection_action_add_ayah)}",
+            active = false,
+            filled = true,
+            accent = emerald,
+            onClick = ::showAddRangeDialog
+          )
+          if (entryCount >= 2) {
+            ActionChipPill(
+              label = stringResource(
+                if (isReordering) R.string.collection_action_done_reorder
+                else R.string.collection_action_reorder
+              ),
+              active = isReordering,
+              filled = false,
+              accent = emerald,
+              onClick = ::toggleReorderMode
+            )
+          }
+          if (entryCount > 0) {
+            ActionChipPill(
+              label = stringResource(R.string.collection_action_to_hifz),
+              active = false,
+              filled = false,
+              accent = emerald,
+              onClick = {
+                currentCollection?.let {
+                  CollectionToHifz.addCollection(
+                    this@CollectionReadingActivity,
+                    quranInfo,
+                    collectionDao,
+                    hifzEntryDao,
+                    it
+                  )
+                }
+              }
+            )
+          }
+          ActionChipPill(
+            label = stringResource(R.string.collection_action_settings),
+            active = false,
+            filled = false,
+            accent = emerald,
+            onClick = {
+              currentCollection?.let {
+                CollectionDialogs.showRenameCollection(
+                  this@CollectionReadingActivity,
+                  collectionDao,
+                  it
+                )
+              }
+            }
+          )
+        }
+      }
     }
-    chipLayoutLabel.setText(layoutLabelRes)
-    val layoutActive = readingMode != CollectionReadingMode.CONTINUOUS
-    chipLayout.setBackgroundResource(
-      if (layoutActive) R.drawable.chip_selected_background else R.drawable.chip_unselected_background
-    )
-    chipLayoutLabel.setTextColor(if (layoutActive) activeColor else defaultTextColor)
-    chipLayoutChevron.setColorFilter(if (layoutActive) activeColor else defaultIconColor)
-
-    chipScript.visibility = View.VISIBLE
-    val scriptLabelRes = when (arabicStyle) {
-      CollectionArabicStyle.ME_QURAN -> R.string.collection_reading_font_me_quran
-      CollectionArabicStyle.MUSHAF -> R.string.collection_reading_mode_mushaf
-    }
-    chipScriptLabel.setText(scriptLabelRes)
-    val scriptActive = arabicStyle != CollectionArabicStyle.MUSHAF
-    chipScript.setBackgroundResource(
-      if (scriptActive) R.drawable.chip_selected_background else R.drawable.chip_unselected_background
-    )
-    chipScriptLabel.setTextColor(if (scriptActive) activeColor else defaultTextColor)
-    chipScriptChevron.setColorFilter(if (scriptActive) activeColor else defaultIconColor)
-
-    chipTranslation.setBackgroundResource(
-      if (showTranslation) R.drawable.chip_selected_background else R.drawable.chip_unselected_background
-    )
-    chipTranslation.setTextColor(if (showTranslation) activeColor else defaultTextColor)
-
-    chipTextSizeLabel.text = getString(R.string.collection_reading_chip_text_size, textSizeSp)
   }
 
-  private fun showScriptMenu() {
-    val popup = PopupMenu(this, chipScript)
-    val styles = listOf(
-      CollectionArabicStyle.MUSHAF to R.string.collection_reading_mode_mushaf,
-      CollectionArabicStyle.ME_QURAN to R.string.collection_reading_font_me_quran
+  @Composable
+  private fun SegmentTabButton(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+  ) {
+    Surface(
+      shape = RoundedCornerShape(9.dp),
+      color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+      shadowElevation = if (selected) 1.dp else 0.dp,
+      modifier = modifier
+        .clip(RoundedCornerShape(9.dp))
+        .clickable(role = Role.Tab, onClick = onClick)
+    ) {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp)
+      ) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelLarge,
+          fontSize = 13.sp,
+          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+          color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1
+        )
+      }
+    }
+  }
+
+  @Composable
+  private fun ActionChipPill(
+    label: String,
+    active: Boolean,
+    filled: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+  ) {
+    val bgColor = when {
+      filled -> accent
+      active -> accent.copy(alpha = 0.16f)
+      else -> MaterialTheme.colorScheme.surface
+    }
+    val borderColor = when {
+      filled -> accent
+      active -> accent.copy(alpha = 0.6f)
+      else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    }
+    val textColor = when {
+      filled -> Color.White
+      active -> accent
+      else -> MaterialTheme.colorScheme.onSurface
+    }
+    Surface(
+      shape = RoundedCornerShape(999.dp),
+      color = bgColor,
+      border = BorderStroke(1.dp, borderColor),
+      modifier = Modifier
+        .clip(RoundedCornerShape(999.dp))
+        .clickable(role = Role.Button, onClick = onClick)
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontSize = 12.sp,
+        fontWeight = if (filled || active) FontWeight.Bold else FontWeight.SemiBold,
+        color = textColor,
+        maxLines = 1,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+      )
+    }
+  }
+
+  private fun switchTab(tab: String) {
+    if (activeTabState.value == tab) return
+    if (tab == TAB_READ && isReorderMode) {
+      setReorderMode(false)
+    }
+    activeTabState.value = tab
+    applyActiveTabVisibility()
+  }
+
+  private fun applyActiveTabVisibility() {
+    val isReadTab = activeTabState.value == TAB_READ
+    val isEmpty = rawEntries.isEmpty() && loadedResults.isEmpty()
+
+    if (progress.visibility == View.VISIBLE) {
+      readingList.visibility = View.GONE
+      entriesListEmbedded.visibility = View.GONE
+      emptyView.visibility = View.GONE
+    } else if (isEmpty) {
+      readingList.visibility = View.GONE
+      entriesListEmbedded.visibility = View.GONE
+      emptyView.visibility = View.VISIBLE
+    } else {
+      emptyView.visibility = View.GONE
+      readingList.visibility = if (isReadTab) View.VISIBLE else View.GONE
+      entriesListEmbedded.visibility = if (isReadTab) View.GONE else View.VISIBLE
+    }
+
+    wirdBar.visibility = View.GONE
+    hifzBar.visibility = if (isReadTab && hifzMode && loadedIds.isNotEmpty()) View.VISIBLE else View.GONE
+  }
+
+  private fun observeCollectionAndEntries() {
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        launch {
+          collectionDao.collectionFlow(collectionId).collect { current ->
+            if (current == null) {
+              finish()
+              return@collect
+            }
+            currentCollection = current
+            showCollectionTitle(current, rawEntries.size, loadedResults.size)
+            if (current.note.isNotBlank()) {
+              collectionNoteView.visibility = View.VISIBLE
+              collectionNoteView.text = current.note
+            } else {
+              collectionNoteView.visibility = View.GONE
+              collectionNoteView.text = null
+            }
+          }
+        }
+        launch {
+          collectionDao.entriesFlow(collectionId).collect { entries ->
+            rawEntries = entries
+            entryCountState.intValue = entries.size
+            if (isReorderMode && entries.size < 2) {
+              setReorderMode(false)
+            }
+            if (!isDragging) {
+              val sorted = sortCollectionEntries(entries, currentSort)
+              entriesAdapter.submitList(sorted)
+              loadCollection(sorted)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private fun showAddRangeDialog() {
+    CollectionDialogs.showRangeEntryDialog(
+      activity = this,
+      dao = collectionDao,
+      quranInfo = quranInfo,
+      quranDisplayData = quranDisplayData,
+      collectionId = collectionId,
+      lafziSearchRepository = lafziSearchRepository,
+      showWirdCount = false
     )
-    styles.forEachIndexed { idx, (style, labelRes) ->
-      val label = getString(labelRes)
-      val title = if (style == arabicStyle) "✓ $label" else label
-      popup.menu.add(Menu.NONE, idx, idx, title)
+  }
+
+  private fun toggleReorderMode() {
+    if (isReorderMode) {
+      setReorderMode(false)
+    } else {
+      enterReorderMode()
     }
-    popup.setOnMenuItemClickListener { item ->
-      styles.getOrNull(item.itemId)?.first?.let { setArabicStyle(it) }
-      true
+  }
+
+  private fun enterReorderMode() {
+    if (rawEntries.size < 2) return
+    if (currentSort != CollectionEntrySort.MANUAL) {
+      val currentVisibleIds = entriesAdapter.currentIds()
+      currentSort = CollectionEntrySort.MANUAL
+      quranSettings.setCollectionSortOrder(collectionId, CollectionEntrySort.MANUAL.name)
+      lifecycleScope.launch {
+        collectionDao.reorderEntries(currentVisibleIds)
+      }
     }
-    popup.show()
+    setReorderMode(true)
+  }
+
+  private fun setReorderMode(enabled: Boolean) {
+    if (isReorderMode == enabled) return
+    isReorderMode = enabled
+    reorderModeState.value = enabled
+    reorderBackCallback.isEnabled = enabled
+    entriesAdapter.reorderMode = enabled
+  }
+
+  private fun onEmbeddedEntryClicked(entry: AyahCollectionEntry) {
+    val groupIdx = orderedEntries.indexOfFirst { it.id == entry.id }
+    if (groupIdx >= 0) {
+      switchTab(TAB_READ)
+      readingList.post {
+        val pos = adapter.positionForGroup(groupIdx)
+        layoutManager.scrollToPositionWithOffset(pos, 0)
+      }
+    } else {
+      openEntryInMushaf(entry)
+    }
+  }
+
+  private fun openEntryInMushaf(entry: AyahCollectionEntry) {
+    if (canOpenReaderDirectly()) {
+      quranNavigator.jumpTo(entry.start, entry.end, showTranslation = false, startImmersive = true)
+    } else {
+      startActivity(Intent(this, QuranDataActivity::class.java))
+      finish()
+    }
+  }
+
+  private fun setupEntriesReorderAndSwipe() {
+    val deleteBackground = ColorDrawable(
+      ContextCompat.getColor(this, R.color.swipe_delete_background)
+    )
+    val deleteIcon = ContextCompat.getDrawable(this, R.drawable.ic_delete_24)?.mutate()?.apply {
+      setTint(ContextCompat.getColor(this@CollectionReadingActivity, android.R.color.white))
+    }
+
+    val callback = object : ItemTouchHelper.SimpleCallback(
+      ItemTouchHelper.UP or ItemTouchHelper.DOWN,
+      ItemTouchHelper.START or ItemTouchHelper.END
+    ) {
+      override fun isLongPressDragEnabled(): Boolean = isReorderMode
+
+      override fun getDragDirs(
+        recyclerView: RecyclerView,
+        viewHolder: RecyclerView.ViewHolder
+      ): Int = if (isReorderMode) ItemTouchHelper.UP or ItemTouchHelper.DOWN else 0
+
+      override fun getSwipeDirs(
+        recyclerView: RecyclerView,
+        viewHolder: RecyclerView.ViewHolder
+      ): Int = if (isReorderMode) 0 else ItemTouchHelper.START or ItemTouchHelper.END
+
+      override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+        super.onSelectedChanged(viewHolder, actionState)
+        if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+          isDragging = true
+          didMoveDuringDrag = false
+          viewHolder.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+          viewHolder.itemView.animate()
+            .scaleX(1.02f)
+            .scaleY(1.02f)
+            .translationZ(dp(8).toFloat())
+            .setDuration(140)
+            .start()
+        }
+      }
+
+      override fun onMove(
+        recyclerView: RecyclerView,
+        viewHolder: RecyclerView.ViewHolder,
+        target: RecyclerView.ViewHolder
+      ): Boolean {
+        val from = viewHolder.bindingAdapterPosition
+        val to = target.bindingAdapterPosition
+        if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) {
+          return false
+        }
+        entriesAdapter.moveItem(from, to)
+        didMoveDuringDrag = true
+        return true
+      }
+
+      override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+        val position = viewHolder.bindingAdapterPosition
+        val entry = entriesAdapter.getEntryAt(position) ?: return
+        deleteEntryWithUndo(entry)
+      }
+
+      override fun onChildDraw(
+        c: Canvas,
+        recyclerView: RecyclerView,
+        viewHolder: RecyclerView.ViewHolder,
+        dX: Float,
+        dY: Float,
+        actionState: Int,
+        isCurrentlyActive: Boolean
+      ) {
+        if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE && dX != 0f) {
+          val itemView = viewHolder.itemView
+          val margin = dp(12)
+          if (dX > 0) {
+            deleteBackground.setBounds(
+              itemView.left + margin,
+              itemView.top + dp(4),
+              (itemView.left + dX.toInt()).coerceAtMost(itemView.right - margin),
+              itemView.bottom - dp(4)
+            )
+          } else {
+            deleteBackground.setBounds(
+              (itemView.right + dX.toInt()).coerceAtLeast(itemView.left + margin),
+              itemView.top + dp(4),
+              itemView.right - margin,
+              itemView.bottom - dp(4)
+            )
+          }
+          deleteBackground.draw(c)
+
+          deleteIcon?.let { icon ->
+            val iconSize = icon.intrinsicHeight
+            val iconTop = itemView.top + (itemView.height - iconSize) / 2
+            val iconMargin = dp(24)
+            val iconLeft: Int
+            val iconRight: Int
+            if (dX > 0) {
+              iconLeft = itemView.left + iconMargin
+              iconRight = iconLeft + iconSize
+            } else {
+              iconRight = itemView.right - iconMargin
+              iconLeft = iconRight - iconSize
+            }
+            icon.setBounds(iconLeft, iconTop, iconRight, iconTop + iconSize)
+            icon.draw(c)
+          }
+        }
+        super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
+      }
+
+      override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+        super.clearView(recyclerView, viewHolder)
+        viewHolder.itemView.animate()
+          .scaleX(1f)
+          .scaleY(1f)
+          .translationZ(0f)
+          .setDuration(140)
+          .start()
+        val shouldPersist = didMoveDuringDrag
+        isDragging = false
+        didMoveDuringDrag = false
+        if (shouldPersist) {
+          entriesAdapter.refreshPositionNumbers()
+          val newOrder = entriesAdapter.currentIds()
+          lifecycleScope.launch {
+            collectionDao.reorderEntries(newOrder)
+          }
+        }
+      }
+    }
+    itemTouchHelper = ItemTouchHelper(callback)
+    itemTouchHelper.attachToRecyclerView(entriesListEmbedded)
+  }
+
+  private fun deleteEntryWithUndo(entry: AyahCollectionEntry) {
+    lifecycleScope.launch {
+      collectionDao.deleteEntry(entry.id)
+      Snackbar.make(
+        rootView,
+        getString(R.string.collection_entry_removed, entry.name),
+        Snackbar.LENGTH_LONG
+      )
+        .setAction(R.string.undo) {
+          lifecycleScope.launch {
+            collectionDao.restoreEntry(
+              collectionId = entry.collectionId,
+              name = entry.name,
+              start = entry.start,
+              end = entry.end,
+              position = entry.position,
+              note = entry.note
+            )
+          }
+        }
+        .show()
+    }
+  }
+
+  private fun showAppearanceSheet() {
+    CollectionAppearanceSheetWrapper.show(
+      context = this,
+      hostContainer = sheetHost,
+      initialMode = readingMode,
+      initialStyle = arabicStyle,
+      initialShowTranslation = showTranslation,
+      initialTextSizeSp = textSizeSp,
+      initialSort = currentSort,
+      showSortSection = orderedEntries.size >= 2,
+      initialIsWird = currentCollection?.isWird == true,
+      onSelectMode = { setReadingMode(it) },
+      onSelectStyle = { setArabicStyle(it) },
+      onToggleTranslation = { desired ->
+        if (desired != showTranslation) toggleTranslation()
+      },
+      onTextSizeChange = { setTextSize(it) },
+      onSelectSort = { selectSort(it) },
+      onToggleWird = { enabled ->
+        lifecycleScope.launch {
+          collectionDao.setWirdMode(collectionId, enabled)
+          currentCollection = currentCollection?.copy(isWird = enabled)
+          renderWirdState()
+        }
+      },
+      onResetWirdToday = {
+        lifecycleScope.launch {
+          collectionDao.resetWirdForCollection(collectionId)
+        }
+      }
+    )
+  }
+
+  private fun setupWirdBar() {
+    wirdResetButton.setOnClickListener {
+      lifecycleScope.launch {
+        collectionDao.resetWirdForCollection(collectionId)
+      }
+    }
+  }
+
+  private fun observeWirdProgress() {
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        collectionDao.wirdProgressFlow(collectionId).collect { map ->
+          wirdCountsByEntryId = map
+          renderWirdState()
+        }
+      }
+    }
+  }
+
+  private fun renderWirdState() {
+    val isWird = currentCollection?.isWird == true && orderedEntries.isNotEmpty()
+    if (!isWird) {
+      wirdBar.visibility = View.GONE
+      adapter.wirdStateByGroup = emptyMap()
+      return
+    }
+    wirdBar.visibility = if (activeTabState.value == TAB_READ) View.VISIBLE else View.GONE
+    val groupState = HashMap<Int, Pair<Int, Int>>(orderedEntries.size)
+    var completedEntries = 0
+    orderedEntries.forEachIndexed { idx, entry ->
+      val done = (wirdCountsByEntryId[entry.id] ?: 0).coerceAtLeast(0)
+      val target = entry.targetCount.coerceAtLeast(1)
+      groupState[idx] = done to target
+      if (done >= target) completedEntries++
+    }
+    adapter.wirdStateByGroup = groupState
+    wirdProgressText.text = getString(
+      R.string.collection_wird_progress,
+      completedEntries,
+      orderedEntries.size
+    )
+    val percent = ((completedEntries * 100f) / orderedEntries.size.coerceAtLeast(1)).toInt()
+    wirdProgressBar.setProgressCompat(percent, true)
+  }
+
+  private fun onWirdGroupTapped(groupIndex: Int) {
+    val entry = orderedEntries.getOrNull(groupIndex) ?: return
+    val current = wirdCountsByEntryId[entry.id] ?: 0
+    val target = entry.targetCount.coerceAtLeast(1)
+    val next = if (current >= target) 0 else current + 1
+    lifecycleScope.launch {
+      collectionDao.setWirdCount(entry.id, next)
+    }
+  }
+
+  private fun showFootnotesSheet(footnotes: List<String>) {
+    CollectionFootnoteSheetWrapper.show(
+      context = this,
+      hostContainer = sheetHost,
+      footnotes = footnotes
+    )
+  }
+
+  private fun shareGroupAsCard(groupIndex: Int) {
+    val group = orderedGroups.getOrNull(groupIndex) ?: return
+    val results = resultsByGroupIndex[groupIndex].orEmpty()
+    if (results.isEmpty()) return
+    val arabic = results.joinToString(" ۝ ") { it.arabicText.trim().replace('\n', ' ') }
+    val translation = if (showTranslation) {
+      results.mapNotNull { it.translation?.takeIf { t -> t.isNotBlank() } }
+        .joinToString(" ") {
+          TranslationFootnoteParser.stripFootnotes(AyahSearchAdapter.parseTranslationHtml(it))
+        }
+        .takeIf { it.isNotBlank() }
+    } else {
+      null
+    }
+    val reference = if (group.name == group.range) group.name else "${group.name} · ${group.range}"
+    CollectionComposeSheets.showVerseShareCardSheet(
+      activity = this,
+      arabicText = arabic,
+      translationText = translation,
+      reference = reference,
+      collectionTitle = currentCollection?.name
+    )
   }
 
   private fun setArabicStyle(style: CollectionArabicStyle) {
@@ -479,88 +1020,6 @@ class CollectionReadingActivity : AppCompatActivity(),
     arabicStyle = style
     quranSettings.setCollectionReadingStyle(style.key)
     adapter.arabicStyle = style
-    updateControlsChips()
-  }
-
-  private fun showLayoutMenu() {
-    val popup = PopupMenu(this, chipLayout)
-    val modes = listOf(
-      CollectionReadingMode.CONTINUOUS to R.string.collection_reading_mode_continuous,
-      CollectionReadingMode.CARDS to R.string.collection_reading_mode_cards
-    )
-    modes.forEachIndexed { idx, (mode, labelRes) ->
-      val label = getString(labelRes)
-      val title = if (mode == readingMode) "✓ $label" else label
-      popup.menu.add(Menu.NONE, idx, idx, title)
-    }
-    popup.setOnMenuItemClickListener { item ->
-      modes.getOrNull(item.itemId)?.first?.let { setReadingMode(it) }
-      true
-    }
-    popup.show()
-  }
-
-  private fun showTextSizePopup() {
-    textSizePopup?.dismiss()
-    val content = LayoutInflater.from(this).inflate(R.layout.popup_collection_text_size, null)
-    val btnDecrease = content.findViewById<TextView>(R.id.popup_text_size_decrease)
-    val valueView = content.findViewById<TextView>(R.id.popup_text_size_value)
-    val btnIncrease = content.findViewById<TextView>(R.id.popup_text_size_increase)
-
-    fun refreshPopup() {
-      valueView.text = "${textSizeSp}sp"
-      val canDecrease = textSizeSp > MIN_TEXT_SIZE_SP
-      val canIncrease = textSizeSp < MAX_TEXT_SIZE_SP
-      btnDecrease.isEnabled = canDecrease
-      btnDecrease.alpha = if (canDecrease) 1f else 0.35f
-      btnIncrease.isEnabled = canIncrease
-      btnIncrease.alpha = if (canIncrease) 1f else 0.35f
-    }
-
-    btnDecrease.setOnClickListener {
-      setTextSize(textSizeSp - 2)
-      refreshPopup()
-    }
-    btnIncrease.setOnClickListener {
-      setTextSize(textSizeSp + 2)
-      refreshPopup()
-    }
-    refreshPopup()
-
-    val popup = PopupWindow(
-      content,
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      true
-    ).apply {
-      setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-      isOutsideTouchable = true
-      elevation = dp(8).toFloat()
-      setOnDismissListener { textSizePopup = null }
-    }
-    textSizePopup = popup
-    popup.showAsDropDown(chipTextSize, 0, dp(6))
-  }
-
-  private fun showSortMenu() {
-    if (orderedEntries.size < 2) return
-    val anchor = toolbar.findViewById<View>(R.id.action_sort_entries) ?: toolbar
-    val popup = PopupMenu(this, anchor)
-    val options = listOf(
-      CollectionEntrySort.MANUAL to R.string.collection_sort_manual,
-      CollectionEntrySort.LOCATION_ASC to R.string.collection_sort_location_asc,
-      CollectionEntrySort.LOCATION_DESC to R.string.collection_sort_location_desc
-    )
-    options.forEachIndexed { idx, (sort, labelRes) ->
-      val label = getString(labelRes)
-      val title = if (sort == currentSort) "✓ $label" else label
-      popup.menu.add(Menu.NONE, idx, idx, title)
-    }
-    popup.setOnMenuItemClickListener { item ->
-      options.getOrNull(item.itemId)?.first?.let { selectSort(it) }
-      true
-    }
-    popup.show()
   }
 
   private fun setupHifzBar() {
@@ -583,55 +1042,28 @@ class CollectionReadingActivity : AppCompatActivity(),
     )
   }
 
-  private fun setupAudioBar() {
-    audioQariContainer.setOnClickListener { showQariPickerDialog() }
-    audioBtnRepeat.setOnClickListener { toggleRepeatEntry() }
-    audioBtnPrev.setOnClickListener {
-      if (playingEntryIndex > 0) {
-        playEntryAt(playingEntryIndex - 1)
-      }
-    }
-    audioBtnPlayPause.setOnClickListener { togglePlayPause() }
-    audioBtnNext.setOnClickListener {
-      if (playingEntryIndex in 0 until orderedEntries.lastIndex) {
-        playEntryAt(playingEntryIndex + 1)
-      }
-    }
-    audioBtnStop.setOnClickListener { stopPlayback() }
-    updateAudioBarState()
-  }
-
   private fun applyBottomInsets() {
-    if (audioBar.visibility == View.VISIBLE) {
-      audioBar.setPadding(0, 0, 0, bottomInsetPx + dp(6))
-      readingList.setPadding(
-        readingList.paddingLeft,
-        readingList.paddingTop,
-        readingList.paddingRight,
-        dp(24)
-      )
-    } else {
-      audioBar.setPadding(0, 0, 0, 0)
-      readingList.setPadding(
-        readingList.paddingLeft,
-        readingList.paddingTop,
-        readingList.paddingRight,
-        bottomInsetPx + dp(24)
-      )
-    }
-  }
-
-  private fun updateControlsBarState() {
-    updateControlsChips()
-    invalidateOptionsMenu()
+    val bottomPad = bottomInsetPx + dp(28)
+    readingList.setPadding(
+      readingList.paddingLeft,
+      readingList.paddingTop,
+      readingList.paddingRight,
+      bottomPad
+    )
+    entriesListEmbedded.setPadding(
+      entriesListEmbedded.paddingLeft,
+      entriesListEmbedded.paddingTop,
+      entriesListEmbedded.paddingRight,
+      bottomPad
+    )
   }
 
   private fun toggleHifzMode() {
     hifzMode = !hifzMode
+    hifzModeState.value = hifzMode
     adapter.hifzModeEnabled = hifzMode
     adapter.hifzShowFirstWord = hifzFirstWord
-    hifzBar.visibility = if (hifzMode && loadedIds.isNotEmpty()) View.VISIBLE else View.GONE
-    updateControlsBarState()
+    applyActiveTabVisibility()
   }
 
   private fun updateHifzProgress(revealed: Int, total: Int) {
@@ -643,7 +1075,6 @@ class CollectionReadingActivity : AppCompatActivity(),
     readingMode = mode
     quranSettings.setCollectionReadingMode(mode.key)
     adapter.readingMode = mode
-    updateControlsBarState()
   }
 
   private fun toggleTranslation() {
@@ -654,7 +1085,6 @@ class CollectionReadingActivity : AppCompatActivity(),
           showTranslation = false
           quranSettings.setCollectionReadingShowTranslation(false)
           adapter.showTranslation = false
-          updateControlsBarState()
         }
         Toast.makeText(
           this@CollectionReadingActivity,
@@ -667,7 +1097,6 @@ class CollectionReadingActivity : AppCompatActivity(),
       showTranslation = !showTranslation
       quranSettings.setCollectionReadingShowTranslation(showTranslation)
       adapter.showTranslation = showTranslation
-      updateControlsBarState()
       if (showTranslation && !translationsLoaded && loadedIds.isNotEmpty()) {
         lazyLoadTranslations()
       }
@@ -680,23 +1109,18 @@ class CollectionReadingActivity : AppCompatActivity(),
     textSizeSp = clamped
     quranSettings.setCollectionReadingTextSize(textSizeSp)
     adapter.arabicTextSizeSp = textSizeSp.toFloat()
-    updateControlsChips()
   }
 
   private fun selectSort(sort: CollectionEntrySort) {
     if (sort == currentSort) return
     currentSort = sort
     quranSettings.setCollectionSortOrder(collectionId, sort.name)
-    if (isAudioSessionActive) {
-      stopPlayback()
-    }
-    loadCollection()
+    val sorted = sortCollectionEntries(rawEntries, currentSort)
+    entriesAdapter.submitList(sorted)
+    loadCollection(sorted)
   }
 
   private fun resolveCurrentEntryIndex(): Int {
-    if (isAudioSessionActive && playingEntryIndex in orderedGroups.indices) {
-      return playingEntryIndex
-    }
     val firstVisible = layoutManager.findFirstVisibleItemPosition()
     if (firstVisible == RecyclerView.NO_POSITION) return -1
     var active = 0
@@ -746,280 +1170,15 @@ class CollectionReadingActivity : AppCompatActivity(),
     )
   }
 
-  private fun observeAudioStatus() {
-    lifecycleScope.launch {
-      repeatOnLifecycle(Lifecycle.State.STARTED) {
-        audioStatusRepository.audioPlaybackFlow.collect { status ->
-          when (status) {
-            is AudioStatus.Playback -> {
-              if (!isAudioSessionActive) return@collect
-              sawPlaybackForCurrentEntry = true
-              isDownloadingAudio = false
-              lastPlaybackStatus = status.playbackStatus
-              val currentAyah = status.currentAyah
-              adapter.activePlaybackAyah = currentAyah
-              if (currentAyah != lastScrolledAyah) {
-                lastScrolledAyah = currentAyah
-                adapter.positionForAyah(currentAyah.sura, currentAyah.ayah)?.let { pos ->
-                  val first = layoutManager.findFirstCompletelyVisibleItemPosition()
-                  val last = layoutManager.findLastCompletelyVisibleItemPosition()
-                  if (pos < first || pos > last) {
-                    layoutManager.scrollToPositionWithOffset(pos, dp(16))
-                  }
-                }
-              }
-              updateAudioBarState(currentAyah = currentAyah, qariName = status.audioRequest.qari.name)
-              invalidateOptionsMenu()
-            }
-
-            AudioStatus.Stopped -> {
-              adapter.activePlaybackAyah = null
-              lastPlaybackStatus = null
-              lastScrolledAyah = null
-              if (isAudioSessionActive && sawPlaybackForCurrentEntry && !isDownloadingAudio) {
-                sawPlaybackForCurrentEntry = false
-                if (playingEntryIndex + 1 < orderedEntries.size) {
-                  playEntryAt(playingEntryIndex + 1)
-                } else {
-                  isAudioSessionActive = false
-                  playingEntryIndex = -1
-                  updateControlsBarState()
-                  updateAudioBarState()
-                }
-              } else if (!isAudioSessionActive) {
-                updateControlsBarState()
-                updateAudioBarState()
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  private fun playEntryAt(index: Int) {
-    val entry = orderedEntries.getOrNull(index) ?: return
-    playingEntryIndex = index
-    isAudioSessionActive = true
-    sawPlaybackForCurrentEntry = false
-    isDownloadingAudio = false
-    lastPlaybackStatus = PlaybackStatus.PREPARING
-    lastScrolledAyah = null
-
-    val groupPos = adapter.positionForGroup(index)
-    layoutManager.scrollToPositionWithOffset(groupPos, dp(8))
-
-    val qari = QariItem.fromQari(this, currentQariManager.currentQari())
-    updateControlsBarState()
-    updateAudioBarState(qariName = qari.name)
-
-    audioPresenter.play(
-      start = entry.start,
-      end = entry.end,
-      qari = qari,
-      verseRepeat = 0,
-      rangeRepeat = if (repeatCurrentEntry) -1 else 0,
-      enforceRange = true,
-      playbackSpeed = 1f,
-      shouldStream = quranSettings.shouldStream()
-    )
-  }
-
-  private fun togglePlayPause() {
-    when (lastPlaybackStatus) {
-      PlaybackStatus.PLAYING -> {
-        startService(audioUtils.getAudioIntent(this, AudioService.ACTION_PAUSE))
-      }
-
-      PlaybackStatus.PAUSED -> {
-        startService(audioUtils.getAudioIntent(this, AudioService.ACTION_PLAY))
-      }
-
-      else -> {
-        val target = playingEntryIndex.takeIf { it in orderedEntries.indices } ?: 0
-        playEntryAt(target)
-      }
-    }
-  }
-
-  private fun stopPlayback() {
-    isAudioSessionActive = false
-    sawPlaybackForCurrentEntry = false
-    isDownloadingAudio = false
-    playingEntryIndex = -1
-    lastPlaybackStatus = null
-    lastScrolledAyah = null
-    adapter.activePlaybackAyah = null
-    try {
-      startService(audioUtils.getAudioIntent(this, AudioService.ACTION_STOP))
-    } catch (e: IllegalStateException) {
-      Timber.w(e, "Unable to stop audio service")
-    }
-    updateControlsBarState()
-    updateAudioBarState()
-  }
-
-  private fun toggleRepeatEntry() {
-    repeatCurrentEntry = !repeatCurrentEntry
-    val currentStatus = audioStatusRepository.audioPlaybackFlow.value
-    if (isAudioSessionActive && currentStatus is AudioStatus.Playback) {
-      val updatedRequest = currentStatus.audioRequest.copy(
-        rangeRepeatInfo = if (repeatCurrentEntry) -1 else 0
-      )
-      val intent = Intent(this, AudioService::class.java).apply {
-        action = AudioService.ACTION_UPDATE_SETTINGS
-        putExtra(AudioService.EXTRA_PLAY_INFO, updatedRequest)
-      }
-      try {
-        startService(intent)
-      } catch (e: IllegalStateException) {
-        Timber.w(e, "Unable to update repeat setting")
-      }
-    }
-    Toast.makeText(
-      this,
-      if (repeatCurrentEntry) {
-        R.string.collection_reading_audio_repeat_on
-      } else {
-        R.string.collection_reading_audio_repeat_off
-      },
-      Toast.LENGTH_SHORT
-    ).show()
-    updateAudioBarState()
-  }
-
-  private fun showQariPickerDialog() {
-    val qaris = qariUtil.getQariList()
-    if (qaris.isEmpty()) return
-    val currentId = currentQariManager.currentQariId()
-    val checkedIndex = qaris.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-    val names = qaris.map { getString(it.nameResource) }.toTypedArray()
-
-    AlertDialog.Builder(this)
-      .setTitle(R.string.collection_reading_audio_select_qari)
-      .setSingleChoiceItems(names, checkedIndex) { dialog, which ->
-        val selected = qaris[which]
-        currentQariManager.setCurrentQari(selected.id)
-        dialog.dismiss()
-        if (isAudioSessionActive && playingEntryIndex in orderedEntries.indices) {
-          playEntryAt(playingEntryIndex)
-        } else {
-          updateAudioBarState()
-        }
-      }
-      .setNegativeButton(android.R.string.cancel, null)
-      .show()
-  }
-
-  private fun updateAudioBarState(
-    currentAyah: SuraAyah? = null,
-    qariName: String? = null
-  ) {
-    val showBar = isAudioSessionActive && playingEntryIndex in orderedEntries.indices
-    val visibilityChanged = (audioBar.visibility == View.VISIBLE) != showBar
-    audioBar.visibility = if (showBar) View.VISIBLE else View.GONE
-    if (visibilityChanged) {
-      applyBottomInsets()
-    }
-    if (!showBar) return
-
-    val entry = orderedEntries[playingEntryIndex]
-    val resolvedQariName = qariName ?: getString(currentQariManager.currentQari().nameResource)
-    val indexPrefix = if (orderedEntries.size > 1) {
-      "${playingEntryIndex + 1}/${orderedEntries.size} · "
-    } else {
-      ""
-    }
-    audioTitle.text = "$indexPrefix${entry.name}"
-
-    audioSubtitle.text = when {
-      isDownloadingAudio -> getString(R.string.collection_reading_audio_downloading)
-      lastPlaybackStatus == PlaybackStatus.PREPARING && currentAyah == null ->
-        "${getString(R.string.collection_reading_audio_preparing)} · $resolvedQariName"
-      currentAyah != null -> {
-        val suraName = quranDisplayData.getSuraName(this, currentAyah.sura, false)
-        "$suraName ${currentAyah.sura}:${currentAyah.ayah} · $resolvedQariName"
-      }
-      else -> resolvedQariName
-    }
-
-    val isLoading = isDownloadingAudio || lastPlaybackStatus == PlaybackStatus.PREPARING
-    audioLoadingSpinner.visibility = if (isLoading) View.VISIBLE else View.GONE
-
-    audioBtnPlayPause.setImageResource(
-      if (lastPlaybackStatus == PlaybackStatus.PLAYING) {
-        R.drawable.ic_pause_24
-      } else {
-        R.drawable.ic_play_arrow_24
-      }
-    )
-
-    val repeatTint = ContextCompat.getColor(
-      this,
-      if (repeatCurrentEntry) R.color.accent_navy_gold else R.color.sura_details_color
-    )
-    audioBtnRepeat.setColorFilter(repeatTint)
-
-    val hasPrev = playingEntryIndex > 0
-    val hasNext = playingEntryIndex < orderedEntries.lastIndex
-    audioBtnPrev.isEnabled = hasPrev
-    audioBtnPrev.alpha = if (hasPrev) 1f else 0.35f
-    audioBtnNext.isEnabled = hasNext
-    audioBtnNext.alpha = if (hasNext) 1f else 0.35f
-  }
-
-  override fun handlePlayback(request: AudioRequest?) {
-    if (request == null) return
-    val intent = Intent(this, AudioService::class.java).apply {
-      action = AudioService.ACTION_PLAYBACK
-      putExtra(AudioService.EXTRA_PLAY_INFO, request)
-    }
-    try {
-      startService(intent)
-    } catch (e: IllegalStateException) {
-      Timber.e(e, "Unable to start audio playback")
-    }
-  }
-
-  override fun handleRequiredDownload(downloadIntent: Intent?) {
-    proceedWithDownload(downloadIntent)
-  }
-
-  override fun proceedWithDownload(downloadIntent: Intent?) {
-    if (downloadIntent == null) return
-    isDownloadingAudio = true
-    updateAudioBarState()
-    try {
-      startService(downloadIntent)
-    } catch (e: IllegalStateException) {
-      Timber.e(e, "Unable to start audio download service")
-      isDownloadingAudio = false
-      updateAudioBarState()
-    }
-  }
-
-  override fun handleDownloadSuccess() {
-    isDownloadingAudio = false
-    if (isAudioSessionActive) {
-      audioPresenter.onDownloadSuccess()
-    }
-  }
-
-  override fun handleDownloadFailure(errId: Int) {
-    isDownloadingAudio = false
-    Toast.makeText(this, R.string.collection_reading_audio_download_failed, Toast.LENGTH_SHORT).show()
-    updateAudioBarState()
-  }
-
-  private fun loadCollection() {
-    lifecycleScope.launch {
+  private fun loadCollection(sortedEntries: List<AyahCollectionEntry>) {
+    loadJob?.cancel()
+    loadJob = lifecycleScope.launch {
       val initialShowTranslation = showTranslation
       val loaded = try {
         withContext(Dispatchers.IO) {
-          val collection = collectionDao.collection(collectionId)
+          val collection = currentCollection ?: collectionDao.collection(collectionId)
             ?: return@withContext null
-          val entries = sortCollectionEntries(collectionDao.entries(collectionId), currentSort)
-          val ayahEntries = collectAyahIds(entries)
+          val ayahEntries = collectAyahIds(sortedEntries)
           val ids = ayahEntries.keys.toList()
           if (ids.isEmpty()) {
             return@withContext CollectionReadingData(
@@ -1030,6 +1189,8 @@ class CollectionReadingActivity : AppCompatActivity(),
               orderedGroups = emptyList(),
               orderedEntries = emptyList(),
               entryByFirstAyahId = emptyMap(),
+              resultsByGroupIndex = emptyMap(),
+              arabicPreviewsByEntryId = emptyMap(),
               translationsLoaded = initialShowTranslation
             )
           }
@@ -1059,11 +1220,15 @@ class CollectionReadingActivity : AppCompatActivity(),
           val orderedGroups = ArrayList<AyahGroupHeader>()
           val orderedEntries = ArrayList<AyahCollectionEntry>()
           val entryByFirstAyahId = HashMap<Int, AyahCollectionEntry>()
+          val groupedResults = HashMap<Int, MutableList<AyahSearchResult>>()
+          val textByAyahId = HashMap<Int, String>(texts.size)
           var previousEntry = -1
+          var currentGroupIdx = -1
           for (text in texts) {
+            textByAyahId[text.ayahId] = text.text.trim().replace('\n', ' ')
             val entryIndex = ayahEntries[text.ayahId] ?: -1
             if (entryIndex != previousEntry) {
-              entries.getOrNull(entryIndex)?.let { entry ->
+              sortedEntries.getOrNull(entryIndex)?.let { entry ->
                 val header = AyahGroupHeader(
                   name = entry.name,
                   range = collectionRangeLabel(
@@ -1077,11 +1242,12 @@ class CollectionReadingActivity : AppCompatActivity(),
                 groupHeaders[results.size] = header
                 orderedGroups += header
                 orderedEntries += entry
+                currentGroupIdx = orderedGroups.lastIndex
                 entryByFirstAyahId[text.ayahId] = entry
               }
             }
             previousEntry = entryIndex
-            results += AyahSearchResult(
+            val item = AyahSearchResult(
               ayahId = text.ayahId,
               sura = text.sura,
               ayah = text.ayah,
@@ -1091,7 +1257,36 @@ class CollectionReadingActivity : AppCompatActivity(),
               translation = translations[text.ayahId],
               translationSpanned = preParsedTranslations[text.ayahId]
             )
+            results += item
+            if (currentGroupIdx >= 0) {
+              groupedResults.getOrPut(currentGroupIdx) { mutableListOf() }.add(item)
+            }
           }
+
+          // Build rich 1-2 line Arabic ayah previews for every entry in the Entries tab
+          val previewsByEntryId = HashMap<Long, String>(sortedEntries.size)
+          for (entry in sortedEntries) {
+            val firstId = quranInfo.getAyahId(entry.startSura, entry.startAyah)
+            val firstText = textByAyahId[firstId]
+            if (!firstText.isNullOrBlank()) {
+              val hasSecondAyah =
+                entry.startSura < entry.endSura || entry.startAyah < entry.endAyah
+              val preview = if (hasSecondAyah && firstText.length < 75) {
+                val secondSura = if (entry.startAyah < quranInfo.getNumberOfAyahs(entry.startSura)) {
+                  entry.startSura
+                } else {
+                  entry.startSura + 1
+                }
+                val secondAyah = if (secondSura == entry.startSura) entry.startAyah + 1 else 1
+                val secondText = textByAyahId[quranInfo.getAyahId(secondSura, secondAyah)]
+                if (!secondText.isNullOrBlank()) "$firstText ۝ $secondText" else firstText
+              } else {
+                firstText
+              }
+              previewsByEntryId[entry.id] = preview
+            }
+          }
+
           CollectionReadingData(
             collection = collection,
             ids = ids,
@@ -1100,6 +1295,8 @@ class CollectionReadingActivity : AppCompatActivity(),
             orderedGroups = orderedGroups,
             orderedEntries = orderedEntries,
             entryByFirstAyahId = entryByFirstAyahId,
+            resultsByGroupIndex = groupedResults,
+            arabicPreviewsByEntryId = previewsByEntryId,
             translationsLoaded = initialShowTranslation
           )
         }
@@ -1113,10 +1310,14 @@ class CollectionReadingActivity : AppCompatActivity(),
         return@launch
       }
 
+      currentCollection = loaded.collection
       loadedIds = loaded.ids
+      loadedResults = loaded.results
       orderedGroups = loaded.orderedGroups
       orderedEntries = loaded.orderedEntries
+      groupCountState.intValue = loaded.orderedGroups.size
       entryByFirstAyahId = loaded.entryByFirstAyahId
+      resultsByGroupIndex = loaded.resultsByGroupIndex
       translationsLoaded = loaded.translationsLoaded
       showCollectionTitle(loaded.collection, loaded.orderedGroups.size, loaded.results.size)
       if (loaded.collection.note.isNotBlank()) {
@@ -1126,13 +1327,16 @@ class CollectionReadingActivity : AppCompatActivity(),
         collectionNoteView.visibility = View.GONE
         collectionNoteView.text = null
       }
-      updateControlsBarState()
-      progress.visibility = View.GONE
-      if (loaded.results.isEmpty()) {
-        emptyView.visibility = View.VISIBLE
-      } else {
-        adapter.submitItems(loaded.results, loaded.groupHeaders)
+      if (loaded.arabicPreviewsByEntryId.isNotEmpty()) {
+        entriesAdapter.updateArabicPreviews(loaded.arabicPreviewsByEntryId)
       }
+      progress.visibility = View.GONE
+      if (loaded.results.isNotEmpty()) {
+        adapter.submitItems(loaded.results, loaded.groupHeaders)
+      } else {
+        adapter.submitItems(emptyList(), emptyMap())
+      }
+      applyActiveTabVisibility()
     }
   }
 
@@ -1189,7 +1393,11 @@ class CollectionReadingActivity : AppCompatActivity(),
       append(result.arabicText)
       if (showTranslation && !result.translation.isNullOrBlank()) {
         append("\n\n")
-        append(result.translationSpanned ?: AyahSearchAdapter.parseTranslationHtml(result.translation))
+        append(
+          TranslationFootnoteParser.stripFootnotes(
+            AyahSearchAdapter.parseTranslationHtml(result.translation)
+          )
+        )
       }
       append("\n— ")
       append(reference)
@@ -1203,9 +1411,7 @@ class CollectionReadingActivity : AppCompatActivity(),
     val ids = LinkedHashMap<Int, Int>()
     entries.forEachIndexed { entryIndex, entry ->
       if (entry.startSura == entry.endSura) {
-        if (entry.startAyah > entry.endAyah) {
-          return@forEachIndexed
-        }
+        if (entry.startAyah > entry.endAyah) return@forEachIndexed
         for (ayah in entry.startAyah..entry.endAyah) {
           ids.putIfAbsent(quranInfo.getAyahId(entry.startSura, ayah), entryIndex)
         }
@@ -1234,6 +1440,8 @@ class CollectionReadingActivity : AppCompatActivity(),
     val orderedGroups: List<AyahGroupHeader>,
     val orderedEntries: List<AyahCollectionEntry>,
     val entryByFirstAyahId: Map<Int, AyahCollectionEntry>,
+    val resultsByGroupIndex: Map<Int, List<AyahSearchResult>>,
+    val arabicPreviewsByEntryId: Map<Long, String>,
     val translationsLoaded: Boolean
   )
 
@@ -1253,19 +1461,23 @@ class CollectionReadingActivity : AppCompatActivity(),
     }
     val entry = entryByFirstAyahId[result.ayahId]
     if (entry != null) {
-      quranNavigator.jumpTo(entry.start, entry.end, showTranslation = false)
+      quranNavigator.jumpTo(entry.start, entry.end, showTranslation = false, startImmersive = true)
     } else {
-      quranNavigator.jumpTo(SuraAyah(result.sura, result.ayah), showTranslation = false)
+      openAyah(result)
     }
   }
 
   private fun openAyah(result: AyahSearchResult) {
-    if (canOpenReaderDirectly()) {
-      quranNavigator.jumpTo(SuraAyah(result.sura, result.ayah), showTranslation = false)
-    } else {
+    if (!canOpenReaderDirectly()) {
       startActivity(Intent(this, QuranDataActivity::class.java))
       finish()
+      return
     }
+    quranNavigator.jumpTo(
+      SuraAyah(result.sura, result.ayah),
+      showTranslation = false,
+      startImmersive = true
+    )
   }
 
   private fun canOpenReaderDirectly(): Boolean {
@@ -1273,18 +1485,24 @@ class CollectionReadingActivity : AppCompatActivity(),
       readerReadinessTracker.isReady(quranSettings.pageType)
   }
 
-  private fun dp(value: Int): Int {
-    return (value * resources.displayMetrics.density).toInt()
-  }
+  private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
   companion object {
+    const val TAB_READ = "read"
+    const val TAB_ENTRIES = "entries"
     private const val EXTRA_COLLECTION_ID = "collection_id"
+    private const val EXTRA_INITIAL_TAB = "initial_tab"
     private const val MIN_TEXT_SIZE_SP = 18
     private const val MAX_TEXT_SIZE_SP = 36
 
-    fun intent(context: Context, collectionId: Long): Intent {
+    fun intent(
+      context: Context,
+      collectionId: Long,
+      initialTab: String = TAB_READ
+    ): Intent {
       return Intent(context, CollectionReadingActivity::class.java)
         .putExtra(EXTRA_COLLECTION_ID, collectionId)
+        .putExtra(EXTRA_INITIAL_TAB, initialTab)
     }
   }
 }

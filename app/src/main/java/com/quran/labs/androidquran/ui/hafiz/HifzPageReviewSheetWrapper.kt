@@ -6,9 +6,14 @@ import android.content.Context
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,24 +36,34 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.quran.data.core.QuranInfo
@@ -59,27 +74,27 @@ import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.mobile.collection.HifzEntryDao
+import com.quran.mobile.collection.HifzWeakAyahDao
 import com.quran.mobile.collection.model.HifzEntry
 import com.quran.mobile.collection.model.HifzPageStatus
 import com.quran.mobile.collection.model.HifzTargetType
+import com.quran.mobile.collection.model.WeakAyahTag
 import kotlinx.coroutines.launch
 
 /**
- * In-reader Hifz review bottom sheet connected to user-curated [HifzEntry] targets.
- *
- * - When the current page belongs to one or more Hifz entries, lets the user log a Muraja'ah review
- *   directly on that entry.
- * - When the current page isn't tracked yet, offers 1-tap quick add for the current Surah or Page
- *   plus a direct shortcut to the dedicated Hifz tab.
+ * In-reader Hifz review bottom sheet connected to user-curated [HifzEntry] targets, FSRS-lite
+ * next-interval previews, and in-place weak-ayah flagging via [HifzWeakAyahDao].
  */
 class HifzPageReviewSheetWrapper(
   context: Context,
   private val activity: FragmentActivity,
   private val quranSettings: QuranSettings,
   private val hifzEntryDao: HifzEntryDao,
+  private val hifzWeakAyahDao: HifzWeakAyahDao? = null,
   private val quranInfo: QuranInfo,
   private val quranDisplayData: QuranDisplayData,
   private val page: Int,
+  private val onReviewLogged: ((Long, Int) -> Unit)? = null,
   private val onOpenHifzTab: () -> Unit,
   private val onDismissed: () -> Unit
 ) : FrameLayout(context) {
@@ -88,6 +103,7 @@ class HifzPageReviewSheetWrapper(
 
   init {
     val composeView = ComposeView(context).apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
       setContent {
         PageReviewSheet()
       }
@@ -102,6 +118,7 @@ class HifzPageReviewSheetWrapper(
     }
   }
 
+  @OptIn(ExperimentalLayoutApi::class)
   @Composable
   private fun PageReviewSheet() {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -119,6 +136,25 @@ class HifzPageReviewSheetWrapper(
       quranDisplayData.getSuraName(activity, currentSura, false)
     }
     val currentJuz = remember(page) { quranInfo.getJuzForDisplayFromPage(page).coerceIn(1, 30) }
+
+    val pageAyahs = remember(page) {
+      val range = quranInfo.getVerseRangeForPage(page)
+      buildList {
+        var cur = SuraAyah(range.startSura, range.startAyah)
+        val end = SuraAyah(range.endingSura, range.endingAyah)
+        var guard = 0
+        while (cur <= end && guard < 120) {
+          add(cur)
+          val next = cur.next(quranInfo) ?: break
+          cur = next
+          guard++
+        }
+      }
+    }
+    var flagExpanded by remember { mutableStateOf(false) }
+    var selectedWeakAyah by remember(pageAyahs) { mutableStateOf(pageAyahs.firstOrNull()) }
+    var selectedWeakTag by remember { mutableStateOf(WeakAyahTag.WORD_SLIP) }
+    var weakNote by remember { mutableStateOf("") }
 
     fun closeSheet(afterClose: (() -> Unit)? = null) {
       scope.launch {
@@ -138,6 +174,21 @@ class HifzPageReviewSheetWrapper(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface
       ) {
+        val localView = LocalView.current
+        SideEffect {
+          val dialogWindow = (localView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+          val controller = WindowCompat.getInsetsController(dialogWindow, localView)
+          controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+          if (quranSettings.isHafizKeepNavigationBarVisible) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+          } else {
+            controller.hide(
+              WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+            )
+          }
+        }
         Column(
           modifier = Modifier
             .fillMaxWidth()
@@ -146,7 +197,6 @@ class HifzPageReviewSheetWrapper(
             .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
         ) {
           if (activeEntry == null) {
-            // Page is not part of any explicit Hifz target yet
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically
@@ -206,6 +256,7 @@ class HifzPageReviewSheetWrapper(
                   ).show()
                 }
               },
+              shape = RoundedCornerShape(12.dp),
               modifier = Modifier.fillMaxWidth()
             ) {
               Icon(
@@ -241,6 +292,7 @@ class HifzPageReviewSheetWrapper(
                   ).show()
                 }
               },
+              shape = RoundedCornerShape(12.dp),
               modifier = Modifier.fillMaxWidth()
             ) {
               Icon(
@@ -276,6 +328,7 @@ class HifzPageReviewSheetWrapper(
                   ).show()
                 }
               },
+              shape = RoundedCornerShape(12.dp),
               modifier = Modifier.fillMaxWidth()
             ) {
               Icon(
@@ -287,7 +340,6 @@ class HifzPageReviewSheetWrapper(
               Text(stringResource(R.string.hifz_quick_add_page, page))
             }
           } else {
-            // Matching Hifz entry found — let the user log Muraja'ah review directly
             if (matchingEntries.size > 1) {
               LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -331,7 +383,7 @@ class HifzPageReviewSheetWrapper(
                   activeEntry.isMemorized -> MaterialTheme.colorScheme.primary
                   else -> MaterialTheme.colorScheme.onSecondaryContainer
                 }
-                Surface(shape = RoundedCornerShape(10.dp), color = badgeBg) {
+                Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
                   Text(
                     text = formatHifzEntryStatus(activity, activeEntry),
                     style = MaterialTheme.typography.labelSmall,
@@ -355,15 +407,19 @@ class HifzPageReviewSheetWrapper(
             HifzReviewSectionHeader(stringResource(R.string.hifz_review_section_log))
             Spacer(modifier = Modifier.height(8.dp))
 
-            val solidDot = if (useDark) Color(0xFF81C784) else Color(0xFF2E7D32)
-            val hesitatedDot = if (useDark) Color(0xFFFFD54F) else Color(0xFFC79200)
-            val needsWorkDot = if (useDark) Color(0xFFEF9A9A) else Color(0xFFC62828)
+            val solidDot = if (useDark) Color(0xFF6FCF97) else Color(0xFF1F6F4A)
+            val hesitatedDot = if (useDark) Color(0xFFF5B971) else Color(0xFFB45309)
+            val needsWorkDot = if (useDark) Color(0xFFEF9A9A) else Color(0xFFB91C1C)
             val activeStrength = if (activeEntry.isMemorized) activeEntry.strength else null
+
+            val solidDays = remember(activeEntry) { activeEntry.previewNextIntervalDays(3) }
+            val hesitatedDays = remember(activeEntry) { activeEntry.previewNextIntervalDays(2) }
+            val needsWorkDays = remember(activeEntry) { activeEntry.previewNextIntervalDays(1) }
 
             HifzReviewOptionCard(
               dotColor = solidDot,
               title = stringResource(R.string.hifz_review_solid_title),
-              subtitle = stringResource(R.string.hifz_review_solid_desc),
+              subtitle = formatNextIntervalCaption(activity, solidDays),
               highlighted = activeStrength == 3,
               onClick = {
                 activity.lifecycleScope.launch {
@@ -373,6 +429,7 @@ class HifzPageReviewSheetWrapper(
                     activity.getString(R.string.hifz_entry_review_saved, activeEntry.title),
                     Toast.LENGTH_SHORT
                   ).show()
+                  onReviewLogged?.invoke(activeEntry.id, 3)
                 }
                 closeSheet()
               }
@@ -381,7 +438,7 @@ class HifzPageReviewSheetWrapper(
             HifzReviewOptionCard(
               dotColor = hesitatedDot,
               title = stringResource(R.string.hifz_review_hesitated_title),
-              subtitle = stringResource(R.string.hifz_review_hesitated_desc),
+              subtitle = formatNextIntervalCaption(activity, hesitatedDays),
               highlighted = activeStrength == 2,
               onClick = {
                 activity.lifecycleScope.launch {
@@ -391,6 +448,7 @@ class HifzPageReviewSheetWrapper(
                     activity.getString(R.string.hifz_entry_review_saved, activeEntry.title),
                     Toast.LENGTH_SHORT
                   ).show()
+                  onReviewLogged?.invoke(activeEntry.id, 2)
                 }
                 closeSheet()
               }
@@ -399,7 +457,7 @@ class HifzPageReviewSheetWrapper(
             HifzReviewOptionCard(
               dotColor = needsWorkDot,
               title = stringResource(R.string.hifz_review_needs_work_title),
-              subtitle = stringResource(R.string.hifz_review_needs_work_desc),
+              subtitle = formatNextIntervalCaption(activity, needsWorkDays),
               highlighted = activeStrength == 1,
               onClick = {
                 activity.lifecycleScope.launch {
@@ -409,17 +467,15 @@ class HifzPageReviewSheetWrapper(
                     activity.getString(R.string.hifz_entry_review_saved, activeEntry.title),
                     Toast.LENGTH_SHORT
                   ).show()
+                  onReviewLogged?.invoke(activeEntry.id, 1)
                 }
                 closeSheet()
               }
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             Spacer(modifier = Modifier.height(14.dp))
-
-            HifzReviewSectionHeader(stringResource(R.string.hifz_entry_status_section))
-            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (!activeEntry.isLearning) {
               HifzSecondaryActionRow(
@@ -427,9 +483,7 @@ class HifzPageReviewSheetWrapper(
                 subtitle = stringResource(R.string.hifz_entry_learning_desc),
                 isDestructive = false,
                 onClick = {
-                  activity.lifecycleScope.launch {
-                    hifzEntryDao.markLearning(activeEntry.id)
-                  }
+                  activity.lifecycleScope.launch { hifzEntryDao.markLearning(activeEntry.id) }
                   closeSheet()
                 }
               )
@@ -454,9 +508,103 @@ class HifzPageReviewSheetWrapper(
             )
           }
 
+          // In-place Flag Tricky Ayah on current page
+          if (hifzWeakAyahDao != null && pageAyahs.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { flagExpanded = !flagExpanded }
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Icon(
+                    imageVector = QuranIcons.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = stringResource(R.string.hifz_weak_ayah_flag),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                  )
+                  Icon(
+                    imageVector = QuranIcons.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                  )
+                }
+
+                AnimatedVisibility(visible = flagExpanded) {
+                  Column(modifier = Modifier.padding(top = 10.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      items(pageAyahs, key = { "${it.sura}:${it.ayah}" }) { candidate ->
+                        FilterChip(
+                          selected = candidate == selectedWeakAyah,
+                          onClick = { selectedWeakAyah = candidate },
+                          label = { Text("${candidate.sura}:${candidate.ayah}") }
+                        )
+                      }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      WeakAyahTag.entries.forEach { tag ->
+                        FilterChip(
+                          selected = selectedWeakTag == tag,
+                          onClick = { selectedWeakTag = tag },
+                          label = { Text(formatWeakTagLabel(activity, tag)) }
+                        )
+                      }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                      value = weakNote,
+                      onValueChange = { weakNote = it },
+                      label = { Text(stringResource(R.string.hifz_note_optional)) },
+                      singleLine = true,
+                      modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                      onClick = {
+                        val target = selectedWeakAyah ?: return@Button
+                        activity.lifecycleScope.launch {
+                          hifzWeakAyahDao.flagAyah(target, selectedWeakTag, weakNote)
+                          Toast.makeText(
+                            activity,
+                            R.string.hifz_weak_ayah_flagged,
+                            Toast.LENGTH_SHORT
+                          ).show()
+                        }
+                        weakNote = ""
+                        flagExpanded = false
+                      },
+                      shape = RoundedCornerShape(10.dp),
+                      modifier = Modifier.fillMaxWidth()
+                    ) {
+                      Text(stringResource(R.string.hifz_weak_ayah_flag))
+                    }
+                  }
+                }
+              }
+            }
+          }
+
           Spacer(modifier = Modifier.height(14.dp))
           OutlinedButton(
             onClick = { closeSheet(onOpenHifzTab) },
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
           ) {
             Text(stringResource(R.string.hifz_open_tab))
@@ -477,10 +625,12 @@ class HifzPageReviewSheetWrapper(
       activity: FragmentActivity,
       quranSettings: QuranSettings,
       hifzEntryDao: HifzEntryDao,
+      hifzWeakAyahDao: HifzWeakAyahDao? = null,
       quranInfo: QuranInfo,
       quranDisplayData: QuranDisplayData,
       page: Int,
       hostContainer: ViewGroup,
+      onReviewLogged: ((Long, Int) -> Unit)? = null,
       onOpenHifzTab: () -> Unit,
       onDismissed: () -> Unit = {}
     ) {
@@ -490,9 +640,11 @@ class HifzPageReviewSheetWrapper(
         activity = activity,
         quranSettings = quranSettings,
         hifzEntryDao = hifzEntryDao,
+        hifzWeakAyahDao = hifzWeakAyahDao,
         quranInfo = quranInfo,
         quranDisplayData = quranDisplayData,
         page = page,
+        onReviewLogged = onReviewLogged,
         onOpenHifzTab = onOpenHifzTab,
         onDismissed = {
           hostContainer.removeView(wrapper)

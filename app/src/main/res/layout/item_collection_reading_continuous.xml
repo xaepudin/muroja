@@ -3,23 +3,19 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="12dp"
-    android:layout_marginTop="6dp"
-    android:layout_marginEnd="12dp"
-    android:layout_marginBottom="4dp"
-    android:background="@drawable/ayah_search_result_background"
+    android:background="@color/surface"
     android:foreground="?attr/selectableItemBackground"
     android:orientation="vertical"
-    android:paddingStart="16dp"
-    android:paddingTop="14dp"
-    android:paddingEnd="16dp"
-    android:paddingBottom="14dp">
+    android:paddingStart="18dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="0dp">
 
   <LinearLayout
       android:id="@+id/continuous_group_header"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginBottom="6dp"
+      android:layout_marginBottom="10dp"
       android:gravity="center_vertical"
       android:orientation="horizontal"
       android:visibility="gone">
@@ -35,7 +31,7 @@
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
           android:textColor="@color/text_primary"
-          android:textSize="15sp"
+          android:textSize="15.5sp"
           android:textStyle="bold" />
 
       <TextView
@@ -58,6 +54,24 @@
 
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/continuous_wird_pill"
+        android:layout_width="wrap_content"
+        android:layout_height="32dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/chip_unselected_background"
+        android:clickable="true"
+        android:focusable="true"
+        android:fontFeatureSettings="tnum"
+        android:gravity="center"
+        android:minWidth="46dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:textColor="@color/text_primary"
+        android:textSize="12.5sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <ImageButton
         android:id="@+id/continuous_play"
         android:layout_width="36dp"
@@ -71,6 +85,18 @@
         app:tint="?attr/colorAccent" />
 
     <ImageButton
+        android:id="@+id/continuous_share"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/collection_share_card"
+        android:padding="7dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_share"
+        android:visibility="gone"
+        app:tint="@color/sura_details_color" />
+
+    <ImageButton
         android:id="@+id/continuous_open_reader"
         android:layout_width="36dp"
         android:layout_height="36dp"
@@ -79,7 +105,7 @@
         android:padding="6dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_open_in_reader_24"
-        app:tint="?attr/colorAccent" />
+        app:tint="@color/sura_details_color" />
 
   </LinearLayout>
 
@@ -88,7 +114,7 @@
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       android:layout_marginTop="2dp"
-      android:lineSpacingMultiplier="1.25"
+      android:lineSpacingMultiplier="1.4"
       android:textAlignment="textStart"
       android:textColor="@color/text_primary"
       android:textDirection="rtl"
@@ -98,12 +124,18 @@
       android:id="@+id/continuous_translation"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginTop="12dp"
-      android:lineSpacingMultiplier="1.3"
+      android:layout_marginTop="14dp"
+      android:lineSpacingMultiplier="1.38"
       android:textAlignment="textStart"
       android:textColor="@color/ayah_search_translation"
       android:textDirection="firstStrong"
       android:textSize="14sp"
       android:visibility="gone" />
+
+  <View
+      android:layout_width="match_parent"
+      android:layout_height="1dp"
+      android:layout_marginTop="18dp"
+      android:background="@color/card_stroke_color" />
 
 </LinearLayout>

@@ -50,6 +50,9 @@ class AyahSearchAdapter(
   private val onAddToCollectionClick: ((AyahSearchResult) -> Unit)? = null,
   private val onGroupOpenClick: ((AyahSearchResult) -> Unit)? = null,
   private val onGroupPlayClick: ((Int) -> Unit)? = null,
+  private val onGroupShareClick: ((Int) -> Unit)? = null,
+  private val onGroupWirdTap: ((Int) -> Unit)? = null,
+  private val onFootnoteTap: ((List<String>) -> Unit)? = null,
   private val onHifzProgressChanged: ((revealed: Int, total: Int) -> Unit)? = null
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -197,6 +200,17 @@ class AyahSearchAdapter(
       if (field != value) {
         field = value
         if (hifzModeEnabled && rows.isNotEmpty()) {
+          notifyItemRangeChanged(0, rows.size)
+        }
+      }
+    }
+
+  /** Optional per-group Wird checklist state: `groupIndex -> Pair(completedCount, targetCount)`. */
+  var wirdStateByGroup: Map<Int, Pair<Int, Int>> = emptyMap()
+    set(value) {
+      if (field != value) {
+        field = value
+        if (rows.isNotEmpty()) {
           notifyItemRangeChanged(0, rows.size)
         }
       }
@@ -482,9 +496,24 @@ class AyahSearchAdapter(
         holder.playEntry.visibility = View.GONE
         holder.playEntry.setOnClickListener(null)
       }
-      val openHandler = onGroupOpenClick ?: onResultClick
-      holder.openReader.setOnClickListener {
-        results.firstOrNull()?.let(openHandler)
+      bindGroupWirdPill(holder.wirdPill, row.groupIndex)
+      val shareCallback = onGroupShareClick
+      if (shareCallback != null) {
+        holder.shareEntry?.visibility = View.VISIBLE
+        holder.shareEntry?.setOnClickListener { shareCallback(row.groupIndex) }
+      } else {
+        holder.shareEntry?.visibility = View.GONE
+        holder.shareEntry?.setOnClickListener(null)
+      }
+      val openHandler = onGroupOpenClick
+      if (openHandler != null) {
+        holder.openReader.visibility = View.VISIBLE
+        holder.openReader.setOnClickListener {
+          results.firstOrNull()?.let(openHandler)
+        }
+      } else {
+        holder.openReader.visibility = View.GONE
+        holder.openReader.setOnClickListener(null)
       }
     }
 
@@ -503,10 +532,17 @@ class AyahSearchAdapter(
       }
       if (translations.isEmpty()) {
         holder.translation.visibility = View.GONE
+        holder.translation.setOnClickListener(null)
       } else {
         holder.translation.visibility = View.VISIBLE
         holder.translation.setTextSize(TypedValue.COMPLEX_UNIT_SP, translationTextSizeSp())
         holder.translation.text = translations
+        val footnotes = collectGroupFootnotes(results)
+        if (footnotes.isNotEmpty() && onFootnoteTap != null) {
+          holder.translation.setOnClickListener { onFootnoteTap.invoke(footnotes) }
+        } else {
+          holder.translation.setOnClickListener(null)
+        }
       }
     }
 
@@ -571,9 +607,24 @@ class AyahSearchAdapter(
         holder.playEntry.visibility = View.GONE
         holder.playEntry.setOnClickListener(null)
       }
-      val openHandler = onGroupOpenClick ?: onResultClick
-      holder.openReader.setOnClickListener {
-        results.firstOrNull()?.let(openHandler)
+      bindGroupWirdPill(holder.wirdPill, row.groupIndex)
+      val shareCallback = onGroupShareClick
+      if (shareCallback != null) {
+        holder.shareEntry?.visibility = View.VISIBLE
+        holder.shareEntry?.setOnClickListener { shareCallback(row.groupIndex) }
+      } else {
+        holder.shareEntry?.visibility = View.GONE
+        holder.shareEntry?.setOnClickListener(null)
+      }
+      val openHandler = onGroupOpenClick
+      if (openHandler != null) {
+        holder.openReader.visibility = View.VISIBLE
+        holder.openReader.setOnClickListener {
+          results.firstOrNull()?.let(openHandler)
+        }
+      } else {
+        holder.openReader.visibility = View.GONE
+        holder.openReader.setOnClickListener(null)
       }
     }
 
@@ -733,10 +784,17 @@ class AyahSearchAdapter(
       }
       if (translations.isEmpty()) {
         holder.translation.visibility = View.GONE
+        holder.translation.setOnClickListener(null)
       } else {
         holder.translation.visibility = View.VISIBLE
         holder.translation.setTextSize(TypedValue.COMPLEX_UNIT_SP, translationTextSizeSp())
         holder.translation.text = translations
+        val footnotes = collectGroupFootnotes(results)
+        if (footnotes.isNotEmpty() && onFootnoteTap != null) {
+          holder.translation.setOnClickListener { onFootnoteTap.invoke(footnotes) }
+        } else {
+          holder.translation.setOnClickListener(null)
+        }
       }
     }
 
@@ -1243,7 +1301,9 @@ class AyahSearchAdapter(
     val groupName: TextView = itemView.findViewById(R.id.continuous_group_name)
     val groupRange: TextView = itemView.findViewById(R.id.continuous_group_range)
     val groupNote: TextView = itemView.findViewById(R.id.continuous_group_note)
+    val wirdPill: TextView? = itemView.findViewById(R.id.continuous_wird_pill)
     val playEntry: ImageButton = itemView.findViewById(R.id.continuous_play)
+    val shareEntry: ImageButton? = itemView.findViewById(R.id.continuous_share)
     val openReader: ImageButton = itemView.findViewById(R.id.continuous_open_reader)
     val arabic: TextView = itemView.findViewById(R.id.continuous_arabic)
     val translation: TextView = itemView.findViewById(R.id.continuous_translation)
@@ -1254,7 +1314,9 @@ class AyahSearchAdapter(
     val groupName: TextView = itemView.findViewById(R.id.mushaf_group_name)
     val groupRange: TextView = itemView.findViewById(R.id.mushaf_group_range)
     val groupNote: TextView = itemView.findViewById(R.id.mushaf_group_note)
+    val wirdPill: TextView? = itemView.findViewById(R.id.mushaf_wird_pill)
     val playEntry: ImageButton = itemView.findViewById(R.id.mushaf_play)
+    val shareEntry: ImageButton? = itemView.findViewById(R.id.mushaf_share)
     val openReader: ImageButton = itemView.findViewById(R.id.mushaf_open_reader)
     val cardHeader: View = itemView.findViewById(R.id.mushaf_card_header)
     val cardMeta: TextView = itemView.findViewById(R.id.mushaf_card_meta)
@@ -1309,6 +1371,46 @@ class AyahSearchAdapter(
     ) : Row
   }
 
+  private fun bindGroupWirdPill(pill: TextView?, groupIndex: Int) {
+    if (pill == null) return
+    val state = wirdStateByGroup[groupIndex]
+    val callback = onGroupWirdTap
+    if (state == null || callback == null) {
+      pill.visibility = View.GONE
+      pill.setOnClickListener(null)
+      return
+    }
+    val (done, target) = state
+    val completed = done >= target
+    pill.visibility = View.VISIBLE
+    pill.text = if (completed) {
+      context.getString(R.string.collection_wird_completed_pill, done, target)
+    } else {
+      context.getString(R.string.collection_wird_read_progress, done, target)
+    }
+    pill.setBackgroundResource(
+      if (completed) R.drawable.chip_selected_background else R.drawable.chip_unselected_background
+    )
+    pill.setTextColor(
+      if (completed) ContextCompat.getColor(context, R.color.ayah_bookmark_color) else primaryTextColor
+    )
+    pill.setOnClickListener {
+      pill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+      callback(groupIndex)
+    }
+  }
+
+  private fun collectGroupFootnotes(results: List<AyahSearchResult>): List<String> {
+    val notes = ArrayList<String>()
+    for (r in results) {
+      val raw = r.translation ?: continue
+      if (raw.contains("[[")) {
+        notes.addAll(TranslationFootnoteParser.extract(raw).footnotes)
+      }
+    }
+    return notes
+  }
+
   companion object {
     private const val TYPE_RESULT = 0
     private const val TYPE_GROUP_HEADER = 1
@@ -1317,12 +1419,21 @@ class AyahSearchAdapter(
     private const val DEFAULT_TRANSLATION_MAX_LINES = 4
     const val DEFAULT_ARABIC_TEXT_SIZE_SP = 24f
 
-    /** Parses translation HTML safely; may be called off the main thread for precomputation. */
+    /**
+     * Parses translation HTML and converts inline `[[* ...]]` footnotes into clean superscript
+     * numbers safely; may be called off the main thread for precomputation.
+     */
     fun parseTranslationHtml(raw: String): CharSequence {
-      if (raw.indexOf('<') < 0 && raw.indexOf('&') < 0) {
-        return raw
+      val htmlParsed: CharSequence = if (raw.indexOf('<') < 0 && raw.indexOf('&') < 0) {
+        raw
+      } else {
+        HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_COMPACT).trimEnd()
       }
-      return HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_COMPACT).trimEnd()
+      return if (htmlParsed.contains("[[")) {
+        TranslationFootnoteParser.formatWithSuperscripts(htmlParsed)
+      } else {
+        htmlParsed
+      }
     }
   }
 }

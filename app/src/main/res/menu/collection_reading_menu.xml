@@ -1,24 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<menu xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
-  <item
-      android:id="@+id/action_play_collection"
-      android:icon="@drawable/ic_play_arrow_24"
-      android:title="@string/collection_reading_play"
-      app:showAsAction="always" />
-  <item
-      android:id="@+id/action_toggle_hifz"
-      android:icon="@drawable/ic_hafiz_mode"
-      android:title="@string/collection_reading_hifz"
-      app:showAsAction="always" />
-  <item
-      android:id="@+id/action_jump_entry"
-      android:icon="@drawable/ic_toc_24"
-      android:title="@string/collection_reading_jump_entry"
-      app:showAsAction="always" />
-  <item
-      android:id="@+id/action_sort_entries"
-      android:icon="@drawable/ic_sort_24"
-      android:title="@string/collection_reading_order"
-      app:showAsAction="always" />
-</menu>
+<menu xmlns:android="http://schemas.android.com/apk/res/android" />

@@ -57,7 +57,6 @@ import com.quran.labs.androidquran.ui.fragment.JuzListFragment
 import com.quran.labs.androidquran.ui.fragment.SuraListFragment
 import com.quran.labs.androidquran.ui.fragment.TagBookmarkDialog
 import com.quran.labs.androidquran.ui.fragment.TagBookmarkDialog.OnBookmarkTagsUpdateListener
-import com.quran.labs.androidquran.ui.hafiz.HifzTrackerActivity
 import com.quran.labs.androidquran.ui.helpers.JumpDestination
 import com.quran.labs.androidquran.ui.helpers.QuranNavigator
 import com.quran.labs.androidquran.ui.helpers.QuranRow
@@ -651,6 +650,12 @@ class QuranActivity : AppCompatActivity(),
     fun openHifzTabIntent(context: Context): Intent =
       Intent(context, QuranActivity::class.java).apply {
         putExtra(EXTRA_INITIAL_TAB, HIFZ_LIST)
+        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      }
+
+    fun openCollectionsTabIntent(context: Context): Intent =
+      Intent(context, QuranActivity::class.java).apply {
+        putExtra(EXTRA_INITIAL_TAB, BOOKMARKS_LIST)
         addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
       }
   }

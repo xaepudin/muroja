@@ -335,6 +335,8 @@ class AyahTrackerPresenter @Inject constructor(
     } else if (eventType == LONG_PRESS_DRAG || eventType == LONG_PRESS_END) {
       if (!isHafizModeEnabled()) {
         handleLongPress(event, eventType, page)
+      } else if (eventType == LONG_PRESS_END) {
+        items.forEach { it.endHafizLongPress() }
       }
       // In hafiz mode, drag/release after long press must not fall through to onClick()
     } else if (eventType == LONG_PRESS && isHafizModeEnabled()) {
@@ -372,7 +374,7 @@ class AyahTrackerPresenter @Inject constructor(
       val ordered = items.sortedBy { it.page }
       val target = ordered.firstOrNull { candidate ->
         val progress = candidate.getHafizProgress()
-        progress == null || progress.revealedAyahs < progress.totalAyahs
+        progress == null || (progress.totalAyahs > 0 && progress.revealedAyahs < progress.totalAyahs)
       } ?: return false
       return target.revealHafizAyahOnTap(target.page, 0, 0, style)
     }
@@ -393,10 +395,54 @@ class AyahTrackerPresenter @Inject constructor(
       it.page == page && it.isPointOnPage(page, event.x, event.y)
     } ?: return
     val style = HafizRevealStyle.fromKey(quranSettings.hafizLongPressStyle)
+    if (style == HafizRevealStyle.NONE) return
     val ayah = item.getAyahForPosition(page, event.x, event.y)
+
+    if (isHafizPerPage() && quranSettings.isHafizDualPageUnified && items.size > 1) {
+      val ordered = items.sortedBy { it.page }
+      when (style) {
+        HafizRevealStyle.PEEK -> {
+          val target = ordered.firstOrNull { candidate ->
+            val progress = candidate.getHafizProgress()
+            progress == null || (progress.totalAyahs > 0 && progress.revealedAyahs < progress.totalAyahs)
+          } ?: return
+          target.revealHafizAyahOnLongPress(target.page, 0, 0, HafizRevealStyle.PEEK)
+          return
+        }
+        HafizRevealStyle.WORD_BY_WORD_CONTINUOUS -> {
+          val target = ordered.firstOrNull { candidate ->
+            val progress = candidate.getHafizProgress()
+            progress == null || (progress.totalAyahs > 0 && progress.revealedAyahs < progress.totalAyahs)
+          } ?: return
+          if (target.page == page && ayah != null) {
+            target.revealHafizAyahOnLongPress(target.page, ayah.sura, ayah.ayah, HafizRevealStyle.WORD_BY_WORD_CONTINUOUS)
+          } else {
+            target.revealHafizAyahOnLongPress(target.page, 0, 0, HafizRevealStyle.WORD_BY_WORD_CONTINUOUS)
+          }
+          return
+        }
+        else -> {
+          if (ayah != null) {
+            // Reveal every preceding page in the spread so "reveal up to here" spans both pages
+            ordered.filter { it.page < page }.forEach { earlier ->
+              earlier.applyHafizPageAction(HafizPageAction.REVEAL_ALL)
+            }
+            item.revealHafizAyahOnLongPress(page, ayah.sura, ayah.ayah, style)
+          } else {
+            val target = ordered.firstOrNull { candidate ->
+              val progress = candidate.getHafizProgress()
+              progress == null || (progress.totalAyahs > 0 && progress.revealedAyahs < progress.totalAyahs)
+            } ?: return
+            target.revealNextHafizPageAyah(target.page)
+          }
+          return
+        }
+      }
+    }
+
     if (ayah != null) {
       item.revealHafizAyahOnLongPress(page, ayah.sura, ayah.ayah, style)
-    } else if (isHafizPerPage() && style == HafizRevealStyle.PEEK) {
+    } else if (isHafizPerPage() && (style == HafizRevealStyle.PEEK || style == HafizRevealStyle.WORD_BY_WORD_CONTINUOUS)) {
       item.revealHafizAyahOnLongPress(page, 0, 0, style)
     }
   }
@@ -410,6 +456,10 @@ class AyahTrackerPresenter @Inject constructor(
 
   override fun getHafizProgress(page: Int): HafizPageProgress? {
     return items.firstOrNull { it.page == page }?.getHafizProgress()
+  }
+
+  override fun getActiveHafizAyah(page: Int): SuraAyah? {
+    return items.firstOrNull { it.page == page }?.getActiveHafizAyah()
   }
 
   override fun setOnHafizProgressChangedListener(
@@ -428,7 +478,7 @@ class AyahTrackerPresenter @Inject constructor(
       if (eventType == EventType.SWIPE_DOWN) {
         val target = ordered.firstOrNull { candidate ->
           val progress = candidate.getHafizProgress()
-          progress == null || progress.revealedAyahs < progress.totalAyahs
+          progress == null || (progress.totalAyahs > 0 && progress.revealedAyahs < progress.totalAyahs)
         } ?: return
         target.revealNextHafizPageAyah(target.page)
       } else {

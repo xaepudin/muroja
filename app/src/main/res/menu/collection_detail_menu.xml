@@ -20,6 +20,10 @@
       android:title="@string/collection_add_all_to_hifz"
       app:showAsAction="never" />
   <item
+      android:id="@+id/action_export_collection"
+      android:title="@string/collection_export_json"
+      app:showAsAction="never" />
+  <item
       android:id="@+id/action_rename_collection"
       android:title="@string/collection_edit"
       app:showAsAction="never" />

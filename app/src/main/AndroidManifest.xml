@@ -120,22 +120,12 @@
     </activity>
 
     <activity
-        android:name=".ui.collection.CollectionsActivity"
-        android:theme="@style/QuranToolBarDayNight"
-        android:exported="false" />
-
-    <activity
         android:name=".ui.collection.CollectionDetailActivity"
         android:theme="@style/QuranToolBarDayNight"
         android:exported="false" />
 
     <activity
         android:name=".ui.collection.CollectionReadingActivity"
-        android:theme="@style/QuranToolBarDayNight"
-        android:exported="false" />
-
-    <activity
-        android:name=".ui.hafiz.HifzTrackerActivity"
         android:theme="@style/QuranToolBarDayNight"
         android:exported="false" />
 

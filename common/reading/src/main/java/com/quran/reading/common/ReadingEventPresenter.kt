@@ -160,7 +160,8 @@ data class LineHifzProgress(
   val page: Int,
   val revealedAyahs: Int,
   val totalAyahs: Int,
-  val revealedWords: Int
+  val revealedWords: Int,
+  val activeAyah: SuraAyah? = null
 )
 
 enum class LineHifzCommand {
@@ -169,5 +170,8 @@ enum class LineHifzCommand {
   REVEAL_FIRST_WORD,
   REVEAL_NEXT_TAP,
   REVEAL_NEXT_SWIPE,
-  HIDE_PREVIOUS_SWIPE
+  HIDE_PREVIOUS_SWIPE,
+  START_PEEK,
+  START_CONTINUOUS,
+  STOP_HOLD
 }

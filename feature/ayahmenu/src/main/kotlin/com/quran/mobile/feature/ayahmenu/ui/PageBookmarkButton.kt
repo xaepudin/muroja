@@ -3,6 +3,7 @@ package com.quran.mobile.feature.ayahmenu.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +42,7 @@ import com.quran.mobile.feature.ayahmenu.state.PageBookmarkState
 internal fun PageBookmarkButton(state: PageBookmarkState, label: String, modifier: Modifier = Modifier) {
   when (state) {
     PageBookmarkState.Loading -> IconButton(onClick = {}, enabled = false, modifier = modifier) {
-      Icon(BookmarkOutlineIcon, contentDescription = label)
+      Icon(BookmarkOutlineIcon, contentDescription = label, modifier = Modifier.size(20.dp))
     }
     is PageBookmarkState.Loaded -> LoadedButton(state, label, modifier)
   }
@@ -64,7 +65,8 @@ private fun LoadedButton(state: PageBookmarkState.Loaded, label: String, modifie
       Icon(
         imageVector = if (isHere) BookmarkIcon else BookmarkOutlineIcon,
         contentDescription = label,
-        tint = colorResource(ReadingBookmarkSlots[bookmark.slot].colorResourceId)
+        tint = colorResource(ReadingBookmarkSlots[bookmark.slot].colorResourceId),
+        modifier = Modifier.size(20.dp)
       )
     }
     if (isOpen) {

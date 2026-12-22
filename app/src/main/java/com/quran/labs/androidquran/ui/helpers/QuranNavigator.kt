@@ -34,12 +34,16 @@ class QuranNavigator @Inject constructor(
     bookmarkType: ReadingBookmarkType? = null,
     showTranslation: Boolean? = null,
     intentFlags: Int = 0,
-    enableHifzMode: Boolean = false
+    enableHifzMode: Boolean = false,
+    startImmersive: Boolean = false
   ) {
     val intent = intentFor(location, showTranslation).apply {
       addFlags(intentFlags)
       if (enableHifzMode) {
         putExtra(PagerActivity.EXTRA_START_HIFZ_MODE, true)
+      }
+      if (startImmersive) {
+        putExtra(PagerActivity.EXTRA_START_IMMERSIVE, true)
       }
     }
     suggestedReadingBookmark.onJump(location, bookmarkType)
@@ -65,10 +69,14 @@ class QuranNavigator @Inject constructor(
     }
   }
 
+  @JvmOverloads
   fun jumpToHifzPractice(
     start: SuraAyah,
     end: SuraAyah,
-    startPage: Int
+    startPage: Int,
+    entryId: Long = -1L,
+    entryTitle: String? = null,
+    queueEntryIds: LongArray? = null
   ) {
     val intent = intentFor(Page(startPage), showTranslation = false).apply {
       putExtra(PagerActivity.EXTRA_START_HIFZ_MODE, true)
@@ -76,6 +84,15 @@ class QuranNavigator @Inject constructor(
       putExtra(PagerActivity.EXTRA_HIFZ_SCOPE_START_AYAH, start.ayah)
       putExtra(PagerActivity.EXTRA_HIFZ_SCOPE_END_SURA, end.sura)
       putExtra(PagerActivity.EXTRA_HIFZ_SCOPE_END_AYAH, end.ayah)
+      if (entryId > 0L) {
+        putExtra(PagerActivity.EXTRA_HIFZ_ENTRY_ID, entryId)
+      }
+      if (!entryTitle.isNullOrBlank()) {
+        putExtra(PagerActivity.EXTRA_HIFZ_ENTRY_TITLE, entryTitle)
+      }
+      if (queueEntryIds != null && queueEntryIds.isNotEmpty()) {
+        putExtra(PagerActivity.EXTRA_HIFZ_QUEUE_IDS, queueEntryIds)
+      }
     }
     suggestedReadingBookmark.onJump(Page(startPage), null)
     if (context is PagerActivity) {
@@ -90,9 +107,15 @@ class QuranNavigator @Inject constructor(
     start: SuraAyah,
     end: SuraAyah,
     showTranslation: Boolean? = null,
-    intentFlags: Int = 0
+    intentFlags: Int = 0,
+    startImmersive: Boolean = false
   ) {
-    val intent = intentFor(start, end, showTranslation).addFlags(intentFlags)
+    val intent = intentFor(start, end, showTranslation).apply {
+      addFlags(intentFlags)
+      if (startImmersive) {
+        putExtra(PagerActivity.EXTRA_START_IMMERSIVE, true)
+      }
+    }
     suggestedReadingBookmark.onJump(start, null)
     if (context is PagerActivity) {
       context.onNewIntent(intent)
