@@ -7,10 +7,6 @@
   <string name="ayahbookmark_collection_name_hint">Nama koleksi</string>
   <string name="ayahbookmark_cancel">Batal</string>
   <string name="ayahbookmark_create">Buat</string>
-  <string name="ayahbookmark_saved">Tersimpan</string>
-  <string name="ayahbookmark_not_saved">Belum tersimpan</string>
-  <string name="ayahbookmark_highlight_title">Sorotan</string>
-  <string name="ayahbookmark_highlight_none">Tidak ada</string>
   <string name="ayahbookmark_tags_header">Tag</string>
   <string name="ayahbookmark_new_tag">Tag baru</string>
   <string name="ayahbookmark_tag_name_hint">Nama tag</string>

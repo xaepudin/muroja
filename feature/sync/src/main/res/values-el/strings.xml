@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">Πάρτε το Κοράνι σας μαζί σας όπου κι αν πάτε</string>
   <string name="quran_sync_entry_subtitle">Συγχρονίστε το ταξίδι σας στην εφαρμογή Κοράνι, στο Quran.com και σε άλλες συνδεδεμένες εφαρμογές.</string>
   <string name="quran_sync_footnote">Ένας δωρεάν λογαριασμός από το Quran Foundation, τον μη κερδοσκοπικό οργανισμό πίσω από το Quran.com</string>
+  <string name="quran_sync_reminder_collection_created">Η συλλογή δημιουργήθηκε</string>
+  <string name="quran_sync_reminder_subtitle">Συνδεθείτε για να τη βλέπετε στο Quran.com και σε όλες τις συσκευές σας.</string>
+  <string name="quran_sync_reminder_sign_in">Σύνδεση</string>
   <string name="quran_sync_action_error">Δεν είναι δυνατή η ενημέρωση του συγχρονισμού αυτήν τη στιγμή.</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">Απόρριψη</string>
   <string name="quran_sync_account_title">Λογαριασμός και συγχρονισμός</string>
   <string name="quran_sync_activity_title">Δραστηριότητα συγχρονισμού</string>
   <string name="quran_sync_activity_footer">Οι τελευταίοι %s συγχρονισμοί σε αυτή τη συσκευή.</string>
@@ -130,4 +132,13 @@
   <string name="quran_welcome_not_now">Όχι τώρα</string>
   <string name="quran_welcome_orbit_phone">Τηλέφωνο</string>
   <string name="quran_welcome_orbit_tablet">Tablet</string>
+  <string name="quran_sync_diagnostics">Διαγνωστικά συγχρονισμού</string>
+  <string name="quran_sync_report_summary">Δείτε τα πρόσφατα αποτελέσματα συγχρονισμού και τα στοιχεία της εφαρμογής. Δεν αποστέλλεται τίποτα αυτόματα.</string>
+  <string name="quran_sync_review_report">Έλεγχος αναφοράς</string>
+  <string name="quran_sync_share_report">Κοινοποίηση αναφοράς</string>
+  <string name="quran_sync_review_recording">Έλεγχος ιδιωτικής καταγραφής</string>
+  <string name="quran_sync_record_help">Η καταγραφή ενδέχεται να περιλαμβάνει σημειώσεις, σελιδοδείκτες, όνομα, email και άλλα ευαίσθητα δεδομένα σας. Κοινοποιήστε τη μόνο σε άτομο που εμπιστεύεστε. Αν επανεκκινήσετε την εφαρμογή, η καταγραφή θα συνεχιστεί για τον υπόλοιπο χρόνο, αλλά τα προηγούμενα συμβάντα θα χαθούν.</string>
+  <string name="quran_sync_record_start">Καταγραφή συγχρονισμού για 15 λεπτά</string>
+  <string name="quran_sync_record_stop">Διακοπή καταγραφής</string>
+  <string name="quran_sync_record_delete">Διαγραφή καταγραφής</string>
 </resources>

@@ -24,8 +24,6 @@ import com.quran.labs.androidquran.service.QuranDownloadService
 import com.quran.labs.androidquran.ui.BookmarkListActivity
 import com.quran.labs.androidquran.ui.collection.CollectionDetailActivity
 import com.quran.labs.androidquran.ui.collection.CollectionReadingActivity
-import com.quran.labs.androidquran.ui.collection.CollectionsFragment
-import com.quran.labs.androidquran.ui.hafiz.HifzTrackerActivity
 import com.quran.labs.androidquran.ui.notes.AyahNotesActivity
 import com.quran.labs.androidquran.ui.TranslationManagerActivity
 import com.quran.labs.androidquran.ui.fragment.AddTagDialog
@@ -91,10 +89,8 @@ interface ApplicationComponent : QuranApplicationComponent {
   fun inject(pageSelectActivity: PageSelectActivity)
   fun inject(showJumpFragmentActivity: ShowJumpFragmentActivity)
   fun inject(bookmarkListActivity: BookmarkListActivity)
-  fun inject(collectionsFragment: CollectionsFragment)
   fun inject(collectionDetailActivity: CollectionDetailActivity)
   fun inject(collectionReadingActivity: CollectionReadingActivity)
-  fun inject(hifzTrackerActivity: HifzTrackerActivity)
   fun inject(ayahNotesActivity: AyahNotesActivity)
 
   // fragments

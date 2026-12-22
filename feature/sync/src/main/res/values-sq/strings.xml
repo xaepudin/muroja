@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">Merreni Kuranin tuaj kudo që të shkoni</string>
   <string name="quran_sync_entry_subtitle">Sinkronizoni rrugëtimin tuaj në aplikacionin Kurani, në Quran.com dhe në aplikacione të tjera të lidhura.</string>
   <string name="quran_sync_footnote">Një llogari falas nga Quran Foundation, organizata jofitimprurëse pas Quran.com</string>
+  <string name="quran_sync_reminder_collection_created">Koleksioni u krijua</string>
+  <string name="quran_sync_reminder_subtitle">Identifikohu për ta parë në Quran.com dhe në të gjitha pajisjet e tua.</string>
+  <string name="quran_sync_reminder_sign_in">Identifikohu</string>
   <string name="quran_sync_action_error">Sinkronizimi nuk mund të përditësohet tani.</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">Hiq</string>
   <string name="quran_sync_account_title">Llogaria dhe sinkronizimi</string>
   <string name="quran_sync_activity_title">Aktiviteti i sinkronizimit</string>
   <string name="quran_sync_activity_footer">%s sinkronizimet e fundit në këtë pajisje.</string>
@@ -130,4 +132,13 @@
   <string name="quran_welcome_not_now">Jo tani</string>
   <string name="quran_welcome_orbit_phone">Telefon</string>
   <string name="quran_welcome_orbit_tablet">Tablet</string>
+  <string name="quran_sync_diagnostics">Diagnostikimi i sinkronizimit</string>
+  <string name="quran_sync_report_summary">Shiko rezultatet e fundit të sinkronizimit dhe hollësitë e aplikacionit. Asgjë nuk dërgohet automatikisht.</string>
+  <string name="quran_sync_review_report">Shqyrto raportin</string>
+  <string name="quran_sync_share_report">Ndaj raportin</string>
+  <string name="quran_sync_review_recording">Shqyrto regjistrimin privat</string>
+  <string name="quran_sync_record_help">Regjistrimi mund të përmbajë shënimet, faqeshënuesit, emrin, emailin dhe të dhëna të tjera të ndjeshme. Ndajeni vetëm me dikë të besuar. Nëse rinisni aplikacionin, regjistrimi vazhdon për kohën e mbetur, por ngjarjet e mëparshme humbasin.</string>
+  <string name="quran_sync_record_start">Regjistro sinkronizimin për 15 minuta</string>
+  <string name="quran_sync_record_stop">Ndalo regjistrimin</string>
+  <string name="quran_sync_record_delete">Fshi regjistrimin</string>
 </resources>

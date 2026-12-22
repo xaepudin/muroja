@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.core.app.LocaleManagerCompat
 import androidx.core.content.edit
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.quran.data.dao.Settings
 import com.quran.data.di.AppScope
 import com.quran.mobile.di.qualifier.ApplicationContext
 import com.quran.shared.auth.di.AuthFlowFactoryProvider
@@ -27,14 +28,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -61,7 +60,8 @@ import java.util.UUID
 @SingleIn(AppScope::class)
 @Inject
 class QuranSyncManager(
-  @param:ApplicationContext private val context: Context
+  @param:ApplicationContext private val context: Context,
+  settings: Settings
 ) {
   private val config = QuranSyncConfig(context)
   private val authActionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -73,21 +73,25 @@ class QuranSyncManager(
   // The pending-logout marker is only recovery state for a later process. Same-process OIDC
   // redirect Activities are expected during a normal logout and must not consume the marker.
   private val logoutRecoveryProcessId = UUID.randomUUID().toString()
-  private val syncPreferences = context.getSharedPreferences(
+  internal val syncPreferences = context.getSharedPreferences(
     SYNC_PREFERENCES_NAME,
     Context.MODE_PRIVATE
   )
   private val tokenStore = AndroidSettingsTokenStore(context)
-  private val graph: AppGraph = createGraph()
-  private val bookmarksSignInCardDismissed = MutableStateFlow(
-    syncPreferences.getBoolean(KEY_DISMISSED_BOOKMARKS_SIGN_IN_CARD, false)
+  internal val diagnostics = SyncDiagnostics(
+    environment = config.appEnvironment.name,
+    history = { quranDataService.syncHistory.first() },
+    status = { quranDataService.syncStatus.value },
+    initialDeadlineMillis = settings.syncRecordingUntilMillis,
+    saveDeadline = { settings.syncRecordingUntilMillis = it }
   )
+  private val graph: AppGraph = createGraph()
 
   private val syncNowInProgressState = MutableStateFlow(false)
   private var pendingLogin: Deferred<Unit>? = null
   private val hasPendingLoginState = MutableStateFlow(false)
 
-  internal val quranDataService = graph.quranDataService
+  internal val quranDataService get() = graph.quranDataService
 
   val syncNowInProgress: StateFlow<Boolean> = syncNowInProgressState.asStateFlow()
 
@@ -103,6 +107,19 @@ class QuranSyncManager(
     authActionScope,
     syncPreferences.getInt(KEY_AUTH_SESSION, 0)
   ) { session -> syncPreferences.edit { putInt(KEY_AUTH_SESSION, session) } }
+
+  init {
+    authActionScope.launch {
+      var previous: Int? = null
+      signedInSession.collect { session ->
+        if (previous != null && previous != session) diagnostics.clear(endSession = true)
+        previous = session
+      }
+    }
+  }
+
+  internal val hasSignedInBefore: Boolean
+    get() = syncPreferences.getInt(KEY_AUTH_SESSION, 0) > 0
 
   internal val profileUrl: String
     get() = if (config.appEnvironment == AppEnvironment.PRELIVE) PRELIVE_PROFILE_URL else PROFILE_URL
@@ -158,34 +175,6 @@ class QuranSyncManager(
    */
   internal fun cancelPendingLogin(registration: AuthActivityRegistration?) {
     if (registration != null && registration.id == registeredAuthActivityId) pendingLogin?.cancel()
-  }
-
-  /** What Bookmarks shows above its list to invite signing in. */
-  val bookmarksSignInCardStateFlow: StateFlow<BookmarksSignInCardState> = combine(
-    authState,
-    bookmarksSignInCardDismissed,
-    hasPendingLoginState
-  ) { auth, dismissed, hasPendingLogin ->
-    bookmarksSignInCardState(auth, configured = isConfigured, dismissed = dismissed, hasPendingLogin = hasPendingLogin)
-  }.stateIn(
-    authActionScope,
-    SharingStarted.Eagerly,
-    bookmarksSignInCardState(
-      authState.value,
-      configured = isConfigured,
-      dismissed = bookmarksSignInCardDismissed.value,
-      hasPendingLogin = hasPendingLoginState.value
-    )
-  )
-
-  /**
-   * Persists that the user dismissed the bookmarks sign-in CTA card so it does not reappear.
-   */
-  fun dismissBookmarksSignInCard() {
-    syncPreferences.edit()
-      .putBoolean(KEY_DISMISSED_BOOKMARKS_SIGN_IN_CARD, true)
-      .apply()
-    bookmarksSignInCardDismissed.value = true
   }
 
   /**
@@ -314,8 +303,7 @@ class QuranSyncManager(
     if (syncNowInProgressState.compareAndSet(expect = false, update = true)) {
       authActionScope.launch {
         try {
-          val result = graph.quranDataService.syncNow()
-          Timber.d("Sync now finished: %s", result)
+          graph.quranDataService.syncNow()
         } catch (exception: CancellationException) {
           throw exception
         } catch (exception: Exception) {
@@ -330,7 +318,10 @@ class QuranSyncManager(
   fun startForegroundSync() {
     if (isConfigured) {
       ProcessLifecycleOwner.get().lifecycle.addObserver(
-        ForegroundSync(graph.quranDataService::syncOnForeground)
+        ForegroundSync {
+          diagnostics.checkExpiry()
+          graph.quranDataService.syncOnForeground()
+        }
       )
     }
   }
@@ -403,6 +394,7 @@ class QuranSyncManager(
     val pendingProcessId = syncPreferences.getString(KEY_LOGOUT_PENDING_PROCESS_ID, null) ?: return
     if (pendingProcessId == logoutRecoveryProcessId) return
 
+    diagnostics.clear(endSession = true)
     runBlocking(Dispatchers.IO) {
       tokenStore.removeTokens()
     }
@@ -413,7 +405,6 @@ class QuranSyncManager(
     const val SYNC_PREFERENCES_NAME = "quran_sync"
     const val KEY_AUTH_SESSION = "auth_session_generation"
     const val KEY_LOGOUT_PENDING_PROCESS_ID = "logout_pending_process_id"
-    const val KEY_DISMISSED_BOOKMARKS_SIGN_IN_CARD = "dismissed_bookmarks_sign_in_card"
     const val PROFILE_URL = "https://quran.com/profile"
     const val PRELIVE_PROFILE_URL = "https://prelive.quran.com/profile"
   }

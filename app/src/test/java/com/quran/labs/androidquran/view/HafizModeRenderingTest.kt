@@ -14,6 +14,7 @@ import com.quran.data.model.AyahGlyph.AyahEndGlyph
 import com.quran.data.model.AyahGlyph.WordGlyph
 import com.quran.data.model.SuraAyah
 import com.quran.labs.androidquran.data.HafizCoverStyle
+import com.quran.labs.androidquran.data.HafizPracticeMode
 import com.quran.labs.androidquran.data.HafizRevealStyle
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.page.common.data.AyahBounds
@@ -143,6 +144,8 @@ class HafizModeRenderingTest {
   @Test
   fun `hafiz cover style preference persists tint and blur`() {
     val settings = QuranSettings.getInstance(context)
+    settings.setHafizPracticeMode(HafizPracticeMode.CUSTOM)
+
     settings.setHafizCoverStyle(HafizCoverStyle.SUBTLE_TINT.key)
     assertThat(HafizCoverStyle.fromKey(settings.hafizCoverStyle)).isEqualTo(HafizCoverStyle.SUBTLE_TINT)
 
@@ -150,6 +153,16 @@ class HafizModeRenderingTest {
     assertThat(HafizCoverStyle.fromKey(settings.hafizCoverStyle)).isEqualTo(HafizCoverStyle.BLUR)
 
     settings.setHafizCoverStyle(HafizCoverStyle.BLANK.key)
+    assertThat(HafizCoverStyle.fromKey(settings.hafizCoverStyle)).isEqualTo(HafizCoverStyle.BLANK)
+
+    // Non-custom modes enforce their bound cover styles without overwriting Custom prefs
+    settings.setHafizPracticeMode(HafizPracticeMode.LEARNING)
+    assertThat(HafizCoverStyle.fromKey(settings.hafizCoverStyle)).isEqualTo(HafizCoverStyle.SUBTLE_TINT)
+
+    settings.setHafizPracticeMode(HafizPracticeMode.MURAJAAH)
+    assertThat(HafizCoverStyle.fromKey(settings.hafizCoverStyle)).isEqualTo(HafizCoverStyle.SUBTLE_TINT)
+
+    settings.setHafizPracticeMode(HafizPracticeMode.EXAM)
     assertThat(HafizCoverStyle.fromKey(settings.hafizCoverStyle)).isEqualTo(HafizCoverStyle.BLANK)
   }
 

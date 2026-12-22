@@ -1,0 +1,23 @@
+CREATE TABLE hifz_review_logs (
+  _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  entry_id INTEGER NOT NULL,
+  strength INTEGER NOT NULL,
+  reviewed_at INTEGER NOT NULL,
+  pages_count INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX hifz_review_logs_date
+  ON hifz_review_logs(reviewed_at DESC);
+
+insertReviewLog:
+INSERT INTO hifz_review_logs(entry_id, strength, reviewed_at, pages_count)
+VALUES (?, ?, ?, ?);
+
+recentReviewLogs:
+SELECT _id, entry_id, strength, reviewed_at, pages_count
+FROM hifz_review_logs
+WHERE reviewed_at >= ?
+ORDER BY reviewed_at DESC;
+
+reviewLogsSinceCount:
+SELECT COUNT(*) FROM hifz_review_logs WHERE reviewed_at >= ?;

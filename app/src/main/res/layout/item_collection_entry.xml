@@ -56,6 +56,20 @@
         android:textSize="13sp" />
 
     <TextView
+        android:id="@+id/entry_arabic_preview"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:lineSpacingMultiplier="1.2"
+        android:maxLines="2"
+        android:textAlignment="textStart"
+        android:textColor="@color/text_primary"
+        android:textDirection="rtl"
+        android:textSize="15.5sp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/entry_note"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

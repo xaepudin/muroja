@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">جہاں بھی جائیں، اپنا قرآن ساتھ لے جائیں</string>
   <string name="quran_sync_entry_subtitle">قرآن ایپ، Quran.com اور دیگر منسلک ایپس میں اپنا سفر ہم آہنگ کریں۔</string>
   <string name="quran_sync_footnote">Quran.com کے پیچھے غیر منافع بخش ادارے Quran Foundation کی جانب سے ایک مفت اکاؤنٹ</string>
+  <string name="quran_sync_reminder_collection_created">مجموعہ بن گیا</string>
+  <string name="quran_sync_reminder_subtitle">اسے Quran.com اور اپنے تمام آلات پر دیکھنے کے لیے سائن ان کریں۔</string>
+  <string name="quran_sync_reminder_sign_in">سائن ان کریں</string>
   <string name="quran_sync_action_error">اس وقت ہم آہنگی کو اپ ڈیٹ نہیں کیا جا سکتا۔</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">مسترد کریں</string>
   <string name="quran_sync_account_title">اکاؤنٹ اور سنک</string>
   <string name="quran_sync_activity_title">سنک کی سرگرمی</string>
   <string name="quran_sync_activity_footer">اس ڈیوائس پر آخری %s سنک۔</string>
@@ -130,4 +132,13 @@
   <string name="quran_welcome_not_now">ابھی نہیں</string>
   <string name="quran_welcome_orbit_phone">فون</string>
   <string name="quran_welcome_orbit_tablet">ٹیبلٹ</string>
+  <string name="quran_sync_diagnostics">مطابقت پذیری کی تشخیص</string>
+  <string name="quran_sync_report_summary">مطابقت پذیری کے حالیہ نتائج اور ایپ کی تفصیلات دیکھیں۔ کچھ بھی خودکار طور پر نہیں بھیجا جاتا۔</string>
+  <string name="quran_sync_review_report">رپورٹ دیکھیں</string>
+  <string name="quran_sync_share_report">رپورٹ شیئر کریں</string>
+  <string name="quran_sync_review_recording">نجی ریکارڈنگ کا جائزہ لیں</string>
+  <string name="quran_sync_record_help">اس میں آپ کے نوٹس، بُک مارکس، نام، ای میل اور دیگر حساس معلومات ریکارڈ ہو سکتی ہیں۔ صرف کسی قابل اعتماد شخص کے ساتھ شیئر کریں۔ ایپ دوبارہ شروع کرنے پر باقی وقت کے لیے ریکارڈنگ جاری رہے گی، لیکن پہلے کے واقعات مٹ جائیں گے۔</string>
+  <string name="quran_sync_record_start">۱۵ منٹ تک مطابقت پذیری ریکارڈ کریں</string>
+  <string name="quran_sync_record_stop">ریکارڈنگ روکیں</string>
+  <string name="quran_sync_record_delete">ریکارڈنگ حذف کریں</string>
 </resources>

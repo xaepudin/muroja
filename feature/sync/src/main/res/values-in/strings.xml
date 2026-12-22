@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">Bawa Al-Qur\'an Anda ke mana pun Anda pergi</string>
   <string name="quran_sync_entry_subtitle">Sinkronkan perjalanan Anda di aplikasi Al-Qur\'an, Quran.com, dan aplikasi terhubung lainnya.</string>
   <string name="quran_sync_footnote">Akun gratis dari Quran Foundation, organisasi nirlaba di balik Quran.com</string>
+  <string name="quran_sync_reminder_collection_created">Koleksi dibuat</string>
+  <string name="quran_sync_reminder_subtitle">Masuk untuk melihatnya di Quran.com dan semua perangkat Anda.</string>
+  <string name="quran_sync_reminder_sign_in">Masuk</string>
   <string name="quran_sync_action_error">Tidak dapat memperbarui sinkronisasi saat ini.</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">Tutup</string>
   <string name="quran_sync_account_title">Akun &amp; Sinkronisasi</string>
   <string name="quran_sync_activity_title">Aktivitas sinkronisasi</string>
   <string name="quran_sync_activity_footer">%s sinkronisasi terakhir di perangkat ini.</string>
@@ -122,4 +124,13 @@
   <string name="quran_welcome_not_now">Lain kali</string>
   <string name="quran_welcome_orbit_phone">Ponsel</string>
   <string name="quran_welcome_orbit_tablet">Tablet</string>
+  <string name="quran_sync_diagnostics">Diagnostik sinkronisasi</string>
+  <string name="quran_sync_report_summary">Tinjau hasil sinkronisasi terbaru dan detail aplikasi. Tidak ada yang dikirim secara otomatis.</string>
+  <string name="quran_sync_review_report">Tinjau laporan</string>
+  <string name="quran_sync_share_report">Bagikan laporan</string>
+  <string name="quran_sync_review_recording">Tinjau rekaman pribadi</string>
+  <string name="quran_sync_record_help">Rekaman ini dapat memuat catatan, penanda, nama, email, dan data sensitif Anda lainnya. Bagikan hanya kepada orang yang Anda percaya. Jika aplikasi dimulai ulang, perekaman dilanjutkan selama sisa waktu, tetapi peristiwa sebelumnya akan hilang.</string>
+  <string name="quran_sync_record_start">Rekam sinkronisasi selama 15 menit</string>
+  <string name="quran_sync_record_stop">Hentikan perekaman</string>
+  <string name="quran_sync_record_delete">Hapus rekaman</string>
 </resources>

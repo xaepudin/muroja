@@ -34,6 +34,7 @@ import com.quran.data.core.QuranInfo
 import com.quran.labs.androidquran.QuranApplication
 import com.quran.labs.androidquran.QuranDataActivity
 import com.quran.labs.androidquran.R
+import com.quran.labs.androidquran.ayahsearch.LafziSearchRepository
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.presenter.data.ReaderReadinessTracker
 import com.quran.labs.androidquran.ui.helpers.QuranNavigator
@@ -54,6 +55,7 @@ class CollectionDetailActivity : AppCompatActivity() {
 
   @Inject lateinit var collectionDao: AyahCollectionDao
   @Inject lateinit var hifzEntryDao: HifzEntryDao
+  @Inject lateinit var lafziSearchRepository: LafziSearchRepository
   @Inject lateinit var quranInfo: QuranInfo
   @Inject lateinit var quranDisplayData: QuranDisplayData
   @Inject lateinit var quranNavigatorFactory: QuranNavigator.Factory
@@ -158,7 +160,9 @@ class CollectionDetailActivity : AppCompatActivity() {
           quranInfo = quranInfo,
           quranDisplayData = quranDisplayData,
           collectionId = collectionId,
-          existingEntry = entry
+          existingEntry = entry,
+          lafziSearchRepository = lafziSearchRepository,
+          showWirdCount = collection?.isWird == true
         )
       },
       onDelete = { entry ->
@@ -215,6 +219,7 @@ class CollectionDetailActivity : AppCompatActivity() {
     menu.findItem(R.id.action_read_collection)?.isVisible = !isReorderMode && rawEntries.isNotEmpty()
     menu.findItem(R.id.action_reorder_entries)?.isVisible = !isReorderMode && rawEntries.size >= 2
     menu.findItem(R.id.action_add_all_to_hifz)?.isVisible = !isReorderMode && rawEntries.isNotEmpty()
+    menu.findItem(R.id.action_export_collection)?.isVisible = !isReorderMode && rawEntries.isNotEmpty()
     menu.findItem(R.id.action_rename_collection)?.isVisible = !isReorderMode
     menu.findItem(R.id.action_pin_collection)?.isVisible = !isReorderMode
     menu.findItem(R.id.action_delete_collection)?.isVisible = !isReorderMode
@@ -245,6 +250,13 @@ class CollectionDetailActivity : AppCompatActivity() {
       R.id.action_add_all_to_hifz -> {
         collection?.let {
           CollectionToHifz.addCollection(this, quranInfo, collectionDao, hifzEntryDao, it)
+        }
+        true
+      }
+
+      R.id.action_export_collection -> {
+        collection?.let { current ->
+          CollectionSharing.shareCollectionJson(this, current, rawEntries)
         }
         true
       }
@@ -285,7 +297,9 @@ class CollectionDetailActivity : AppCompatActivity() {
       dao = collectionDao,
       quranInfo = quranInfo,
       quranDisplayData = quranDisplayData,
-      collectionId = collectionId
+      collectionId = collectionId,
+      lafziSearchRepository = lafziSearchRepository,
+      showWirdCount = collection?.isWird == true
     )
   }
 
@@ -318,10 +332,33 @@ class CollectionDetailActivity : AppCompatActivity() {
             if (!isDragging) {
               applySortAndRender()
             }
+            loadArabicPreviews(entries)
             updateSummary(entries)
             invalidateOptionsMenu()
           }
         }
+      }
+    }
+  }
+
+  private fun loadArabicPreviews(entries: List<AyahCollectionEntry>) {
+    if (entries.isEmpty()) return
+    lifecycleScope.launch {
+      val previews = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+          val idToEntries = entries.associate { entry ->
+            quranInfo.getAyahId(entry.startSura, entry.startAyah) to entry.id
+          }
+          val texts = lafziSearchRepository.ayahs(idToEntries.keys.toList())
+          val byAyahId = texts.associate { it.ayahId to it.text.trim().replace('\n', ' ') }
+          entries.mapNotNull { entry ->
+            val ayahId = quranInfo.getAyahId(entry.startSura, entry.startAyah)
+            byAyahId[ayahId]?.let { entry.id to it }
+          }.toMap()
+        }.getOrElse { emptyMap() }
+      }
+      if (previews.isNotEmpty()) {
+        adapter.updateArabicPreviews(previews)
       }
     }
   }
@@ -627,7 +664,7 @@ class CollectionDetailActivity : AppCompatActivity() {
 
   private fun openEntry(entry: AyahCollectionEntry) {
     if (canOpenReaderDirectly()) {
-      quranNavigator.jumpTo(entry.start, entry.end, showTranslation = false)
+      quranNavigator.jumpTo(entry.start, entry.end, showTranslation = false, startImmersive = true)
     } else {
       startActivity(Intent(this, QuranDataActivity::class.java))
       finish()

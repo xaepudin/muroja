@@ -27,6 +27,34 @@ data class HafizPageProgress(
       if (progresses.isEmpty()) return null
       return progresses.reduce { acc, item -> acc + item }
     }
+
+    /**
+     * Picks the single page to step forward in reading order (right page first in dual-page mode),
+     * skipping pages that are already fully revealed or have no scoped ayahs.
+     */
+    fun resolveStepForwardTargetPage(
+      visiblePages: List<Int>,
+      progressByPage: Map<Int, HafizPageProgress>
+    ): Int? {
+      return visiblePages.firstOrNull { page ->
+        val progress = progressByPage[page]
+        progress == null || (progress.totalAyahs > 0 && progress.revealedAyahs < progress.totalAyahs)
+      }
+    }
+
+    /**
+     * Picks the single page to undo in reverse reading order (left page first in dual-page mode)
+     * so Undo walks backward through one page at a time.
+     */
+    fun resolveUndoTargetPage(
+      visiblePages: List<Int>,
+      progressByPage: Map<Int, HafizPageProgress>
+    ): Int? {
+      return visiblePages.lastOrNull { page ->
+        val progress = progressByPage[page]
+        progress != null && (progress.revealedAyahs > 0 || progress.revealedWords > 0)
+      }
+    }
   }
 }
 

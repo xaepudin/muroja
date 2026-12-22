@@ -20,6 +20,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlin.time.Instant
@@ -43,7 +44,7 @@ class CollectionHighlightsDaoImpl(
   appCoroutineScope: AppCoroutineScope
 ) : HighlightsDao {
 
-  private val highlightsState: StateFlow<List<Highlight>> =
+  private val persistedHighlights: Flow<List<Highlight>> =
     collectionDao.highlightedEntriesFlow()
       .map { entries ->
         val byAyah = LinkedHashMap<SuraAyah, Highlight>()
@@ -62,15 +63,13 @@ class CollectionHighlightsDaoImpl(
         }
         byAyah.values.toList()
       }
-      .stateIn(appCoroutineScope, SharingStarted.Eagerly, emptyList())
+
+  private val highlightsState: StateFlow<List<Highlight>> =
+    persistedHighlights.stateIn(appCoroutineScope, SharingStarted.Eagerly, emptyList())
+
+  override suspend fun highlights(): List<Highlight> = persistedHighlights.first()
 
   override fun highlightsFlow(): Flow<List<Highlight>> = highlightsState
-
-  override fun highlightsFlow(currentAyah: SuraAyah): Flow<Highlight?> {
-    return highlightsState.map { highlights ->
-      highlights.firstOrNull { it.suraAyah == currentAyah }
-    }
-  }
 
   override suspend fun setHighlight(ayah: SuraAyah, color: HighlightColor) {
     val defaultName = appContext.getString(HighlightColors[color].nameResourceId)

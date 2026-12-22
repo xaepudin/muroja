@@ -44,7 +44,15 @@ internal fun AyahMenu(state: AyahMenuState.Visible, modifier: Modifier = Modifie
       } else {
         AyahMenuActions(state, onShare = { isSharing = true })
         MenuDivider()
-        state.readingBookmarks?.let { AyahMenuReadingBookmarkRows(it, state.eventSink) }
+        state.readingBookmarks?.let { bookmarks ->
+          AyahMenuReadingBookmarkRows(
+            bookmarks = bookmarks,
+            locationResolver = state.locationResolver,
+            onPlace = { state.eventSink(AyahMenuEvent.PlaceReadingBookmark) },
+            onClear = { state.eventSink(AyahMenuEvent.ClearReadingBookmark) },
+            onShowOthers = { state.eventSink(AyahMenuEvent.ShowOtherReadingBookmarks) }
+          )
+        }
         AyahMenuCollectionsRow(
           count = state.collectionCount ?: 0,
           highlightColor = state.highlight,

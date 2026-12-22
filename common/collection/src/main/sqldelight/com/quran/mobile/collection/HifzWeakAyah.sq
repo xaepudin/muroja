@@ -1,0 +1,44 @@
+CREATE TABLE hifz_weak_ayahs (
+  _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  sura INTEGER NOT NULL,
+  ayah INTEGER NOT NULL,
+  tag TEXT NOT NULL DEFAULT 'GENERAL',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  resolved_at INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(sura, ayah)
+);
+
+CREATE INDEX hifz_weak_ayahs_active
+  ON hifz_weak_ayahs(resolved_at, sura, ayah);
+
+activeWeakAyahs:
+SELECT _id, sura, ayah, tag, note, created_at, resolved_at
+FROM hifz_weak_ayahs
+WHERE resolved_at = 0
+ORDER BY sura ASC, ayah ASC;
+
+allWeakAyahs:
+SELECT _id, sura, ayah, tag, note, created_at, resolved_at
+FROM hifz_weak_ayahs
+ORDER BY resolved_at ASC, created_at DESC;
+
+weakAyahBySuraAyah:
+SELECT _id, sura, ayah, tag, note, created_at, resolved_at
+FROM hifz_weak_ayahs
+WHERE sura = ? AND ayah = ?;
+
+upsertWeakAyah:
+INSERT OR REPLACE INTO hifz_weak_ayahs(sura, ayah, tag, note, created_at, resolved_at)
+VALUES (?, ?, ?, ?, ?, 0);
+
+resolveWeakAyah:
+UPDATE hifz_weak_ayahs
+SET resolved_at = ?
+WHERE _id = ?;
+
+deleteWeakAyahBySuraAyah:
+DELETE FROM hifz_weak_ayahs WHERE sura = ? AND ayah = ?;
+
+deleteWeakAyahById:
+DELETE FROM hifz_weak_ayahs WHERE _id = ?;

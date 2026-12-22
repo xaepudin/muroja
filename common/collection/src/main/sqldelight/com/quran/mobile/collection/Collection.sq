@@ -5,7 +5,9 @@ CREATE TABLE collections (
   updated_at INTEGER NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   color TEXT NOT NULL DEFAULT '',
-  show_on_page INTEGER NOT NULL DEFAULT 0
+  show_on_page INTEGER NOT NULL DEFAULT 0,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  is_wird INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE collection_entries (
@@ -18,11 +20,22 @@ CREATE TABLE collection_entries (
   end_ayah INTEGER NOT NULL,
   position INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  target_count INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX collection_entries_collection_id
   ON collection_entries(collection_id);
+
+CREATE TABLE collection_wird_checks (
+  entry_id INTEGER NOT NULL,
+  day_key TEXT NOT NULL,
+  completed_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(entry_id, day_key)
+);
+
+CREATE INDEX collection_wird_checks_day
+  ON collection_wird_checks(day_key);
 
 allCollections:
 SELECT
@@ -31,11 +44,13 @@ SELECT
   c.note AS note,
   c.color AS color,
   c.show_on_page AS show_on_page,
+  c.pinned AS pinned,
+  c.is_wird AS is_wird,
   COUNT(e._id) AS entry_count
 FROM collections c
 LEFT JOIN collection_entries e ON e.collection_id = c._id
 GROUP BY c._id
-ORDER BY c.name COLLATE NOCASE ASC;
+ORDER BY c.pinned DESC, c.name COLLATE NOCASE ASC;
 
 collectionById:
 SELECT
@@ -44,6 +59,8 @@ SELECT
   c.note AS note,
   c.color AS color,
   c.show_on_page AS show_on_page,
+  c.pinned AS pinned,
+  c.is_wird AS is_wird,
   COUNT(e._id) AS entry_count
 FROM collections c
 LEFT JOIN collection_entries e ON e.collection_id = c._id
@@ -57,6 +74,8 @@ SELECT
   c.note AS note,
   c.color AS color,
   c.show_on_page AS show_on_page,
+  c.pinned AS pinned,
+  c.is_wird AS is_wird,
   COUNT(e._id) AS entry_count
 FROM collections c
 LEFT JOIN collection_entries e ON e.collection_id = c._id
@@ -75,7 +94,8 @@ SELECT
   start_ayah,
   end_sura,
   end_ayah,
-  position
+  position,
+  target_count
 FROM collection_entries
 WHERE collection_id = ?
 ORDER BY position ASC, _id ASC;
@@ -91,6 +111,7 @@ SELECT
   e.end_sura AS end_sura,
   e.end_ayah AS end_ayah,
   e.position AS position,
+  e.target_count AS target_count,
   e.created_at AS created_at,
   c.color AS color
 FROM collection_entries e
@@ -105,8 +126,8 @@ WHERE (start_sura < :sura OR (start_sura = :sura AND start_ayah <= :ayah))
   AND (end_sura > :sura OR (end_sura = :sura AND end_ayah >= :ayah));
 
 insertCollection:
-INSERT INTO collections(name, note, color, show_on_page, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO collections(name, note, color, show_on_page, pinned, is_wird, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 renameCollection:
 UPDATE collections
@@ -115,7 +136,17 @@ WHERE _id = ?;
 
 updateCollection:
 UPDATE collections
-SET name = ?, note = ?, color = ?, show_on_page = ?, updated_at = ?
+SET name = ?, note = ?, color = ?, show_on_page = ?, pinned = ?, is_wird = ?, updated_at = ?
+WHERE _id = ?;
+
+setCollectionPinned:
+UPDATE collections
+SET pinned = ?, updated_at = ?
+WHERE _id = ?;
+
+setCollectionWird:
+UPDATE collections
+SET is_wird = ?, updated_at = ?
 WHERE _id = ?;
 
 deleteCollection:
@@ -139,9 +170,10 @@ INSERT INTO collection_entries(
   end_sura,
   end_ayah,
   position,
+  target_count,
   created_at
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 shiftPositionsFrom:
 UPDATE collection_entries
@@ -152,11 +184,11 @@ renameEntry:
 UPDATE collection_entries SET name = ? WHERE _id = ?;
 
 updateEntryDetails:
-UPDATE collection_entries SET name = ?, note = ? WHERE _id = ?;
+UPDATE collection_entries SET name = ?, note = ?, target_count = ? WHERE _id = ?;
 
 updateEntryRange:
 UPDATE collection_entries
-SET name = ?, note = ?, start_sura = ?, start_ayah = ?, end_sura = ?, end_ayah = ?
+SET name = ?, note = ?, start_sura = ?, start_ayah = ?, end_sura = ?, end_ayah = ?, target_count = ?
 WHERE _id = ?;
 
 deleteEntry:
@@ -164,6 +196,22 @@ DELETE FROM collection_entries WHERE _id = ?;
 
 updateEntryPosition:
 UPDATE collection_entries SET position = ? WHERE _id = ?;
+
+wirdChecksForCollectionAndDay:
+SELECT w.entry_id, w.completed_count
+FROM collection_wird_checks w
+INNER JOIN collection_entries e ON e._id = w.entry_id
+WHERE e.collection_id = ? AND w.day_key = ?;
+
+upsertWirdCheck:
+INSERT OR REPLACE INTO collection_wird_checks(entry_id, day_key, completed_count)
+VALUES (?, ?, ?);
+
+deleteWirdChecksForCollectionAndDay:
+DELETE FROM collection_wird_checks
+WHERE day_key = ? AND entry_id IN (
+  SELECT _id FROM collection_entries WHERE collection_id = ?
+);
 
 lastInsertRowId:
 SELECT last_insert_rowid() AS row_id;

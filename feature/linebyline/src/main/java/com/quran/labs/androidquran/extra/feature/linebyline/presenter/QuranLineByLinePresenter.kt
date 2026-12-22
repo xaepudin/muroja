@@ -129,6 +129,18 @@ class QuranLineByLinePresenter @Inject constructor(
           LineHifzCommand.HIDE_PREVIOUS_SWIPE -> {
             performLocalHifzSwipe(isDown = false, config = readingEventPresenter.hifzConfigFlow.value)
           }
+          LineHifzCommand.START_PEEK -> {
+            performLocalHifzPeek(readingEventPresenter.hifzConfigFlow.value)
+          }
+          LineHifzCommand.START_CONTINUOUS -> {
+            val config = readingEventPresenter.hifzConfigFlow.value
+            val pageDetails = pageDetailsFetcher.await()
+            val wordsByAyah = pageDetails.wordBounds.groupBy { SuraAyah(it.sura, it.ayah) }
+            startHifzContinuousReveal(ordered, wordsByAyah, null, config)
+          }
+          LineHifzCommand.STOP_HOLD -> {
+            // Already cleared stopHifzContinuousReveal() & peekingHifzAyah above
+          }
         }
       }
       .launchIn(scope)
@@ -438,9 +450,19 @@ class QuranLineByLinePresenter @Inject constructor(
     val wordsByAyah = pageDetails.wordBounds.groupBy { SuraAyah(it.sura, it.ayah) }
     val tapped = selectionHelper.ayahAt(x, y, pageDetails.ayahBounds)?.takeIf { it in ordered }
     val style = config.longPressStyleKey
+    if (style == "none") return
+
+    val isUnifiedDual = config.perPage && config.isDualPage && config.dualPageUnified
 
     when {
       style == STYLE_PEEK -> {
+        if (isUnifiedDual) {
+          val targetPage = resolveUnifiedDualPageRevealTarget() ?: return
+          if (targetPage != page) {
+            readingEventPresenter.sendHifzCommand(targetPage, LineHifzCommand.START_PEEK)
+            return
+          }
+        }
         val current = revealedHifzWords.value
         val peekTarget = if (config.perPage) {
           // Per-page mode always peeks the first hidden (next unrevealed) ayah
@@ -460,17 +482,38 @@ class QuranLineByLinePresenter @Inject constructor(
         peekingHifzAyah.value = peekTarget
       }
       style == STYLE_CONTINUOUS -> {
+        if (isUnifiedDual) {
+          val targetPage = resolveUnifiedDualPageRevealTarget() ?: return
+          if (targetPage != page) {
+            readingEventPresenter.sendHifzCommand(targetPage, LineHifzCommand.START_CONTINUOUS)
+            return
+          }
+        }
         startHifzContinuousReveal(ordered, wordsByAyah, tapped, config)
       }
       config.perPage -> {
-        val current = revealedHifzWords.value.toMutableMap()
         if (tapped != null) {
+          if (isUnifiedDual) {
+            val spread = dualPageSpread()
+            if (spread != null && spread.first < page) {
+              readingEventPresenter.sendHifzCommand(spread.first, LineHifzCommand.REVEAL_ALL)
+            }
+          }
+          val current = revealedHifzWords.value.toMutableMap()
           val idx = ordered.indexOf(tapped)
           for (i in 0..idx) {
             current[ordered[i]] = Int.MAX_VALUE
           }
           revealedHifzWords.value = current
         } else {
+          if (isUnifiedDual) {
+            val targetPage = resolveUnifiedDualPageRevealTarget() ?: return
+            if (targetPage != page) {
+              readingEventPresenter.sendHifzCommand(targetPage, LineHifzCommand.REVEAL_NEXT_SWIPE)
+              return
+            }
+          }
+          val current = revealedHifzWords.value.toMutableMap()
           val nextAyah = ordered.firstOrNull { ayah ->
             val words = wordsByAyah[ayah]
             val total = words?.size ?: 1
@@ -543,6 +586,19 @@ class QuranLineByLinePresenter @Inject constructor(
         delay(HAFIZ_CONTINUOUS_DELAY_MS)
       }
       hafizContinuousJob = null
+    }
+  }
+
+  private suspend fun performLocalHifzPeek(config: LineHifzConfig) {
+    val pageDetails = pageDetailsFetcher.await()
+    val ordered = orderedPageAyahs(config)
+    if (ordered.isEmpty()) return
+    val wordsByAyah = pageDetails.wordBounds.groupBy { SuraAyah(it.sura, it.ayah) }
+    val current = revealedHifzWords.value
+    peekingHifzAyah.value = ordered.firstOrNull { ayah ->
+      val words = wordsByAyah[ayah]
+      val total = words?.size ?: 1
+      effectiveRevealedWords(ayah, total, !words.isNullOrEmpty(), config, current) < total
     }
   }
 
@@ -643,7 +699,19 @@ class QuranLineByLinePresenter @Inject constructor(
   suspend fun endSelection() {
     stopHifzContinuousReveal()
     peekingHifzAyah.value = null
-    if (readingEventPresenter.hifzConfigFlow.value.enabled) {
+    val config = readingEventPresenter.hifzConfigFlow.value
+    if (config.enabled) {
+      if (config.isDualPage && config.dualPageUnified) {
+        val spread = dualPageSpread()
+        val otherPage = when {
+          spread == null -> null
+          spread.first == page -> spread.second
+          else -> spread.first
+        }
+        if (otherPage != null) {
+          readingEventPresenter.sendHifzCommand(otherPage, LineHifzCommand.STOP_HOLD)
+        }
+      }
       return
     }
     selectionStartSuraAyah = null
@@ -810,30 +878,55 @@ class QuranLineByLinePresenter @Inject constructor(
       }
       val wordsByAyah = pageDetails.wordBounds.groupBy { SuraAyah(it.sura, it.ayah) }
       val ayahRectsByAyah = pageDetails.ayahBounds.groupBy { SuraAyah(it.sura, it.ayah) }
+      val markersByAyahAndLine = pageDetails.ayahMarkers.associateBy {
+        Triple(it.sura, it.ayah, it.lineId)
+      }
 
       val hiddenAyahs = LinkedHashSet<SuraAyah>()
       val coveredRects = ArrayList<AyahHighlight>()
       var revealedAyahCount = 0
       var revealedWordCount = 0
+      var lastProgressedAyah: SuraAyah? = null
+      var firstUnrevealedAyah: SuraAyah? = null
+
+      fun trimForAyahMarker(rect: AyahHighlight, ayah: SuraAyah): AyahHighlight? {
+        if (!hifzConfig.showAyahNumbers) return rect
+        val marker = markersByAyahAndLine[Triple(ayah.sura, ayah.ayah, rect.lineId)] ?: return rect
+        val safeLeft = maxOf(rect.left, marker.centerX + 0.028f)
+        return if (rect.right - safeLeft <= 0.004f) null else rect.copy(left = safeLeft)
+      }
 
       for (ayah in ordered) {
         val words = wordsByAyah[ayah]
         val hasWordData = !words.isNullOrEmpty()
         val total = words?.size ?: 1
+        val baseline = if (hasWordData && hifzConfig.firstWordsCount > 0) {
+          hifzConfig.firstWordsCount.coerceAtMost(total)
+        } else {
+          0
+        }
+        val explicit = (revealed[ayah] ?: 0).coerceAtMost(total)
         val effective = effectiveRevealedWords(ayah, total, hasWordData, hifzConfig, revealed)
         revealedWordCount += effective
+        if (explicit > 0) {
+          lastProgressedAyah = ayah
+        }
         if (effective >= total) {
           revealedAyahCount++
-        } else if (ayah != peeking) {
-          hiddenAyahs.add(ayah)
-          if (effective > 0 && hasWordData) {
-            val remainingByLine = words.drop(effective).groupBy { it.line }
-            for ((lineId, lineWords) in remainingByLine) {
-              val minLeft = lineWords.minOf { it.left }
-              val maxRight = lineWords.maxOf { it.right }
-              val firstWord = lineWords.first()
-              coveredRects.add(
-                AyahHighlight(
+        } else {
+          if (firstUnrevealedAyah == null) {
+            firstUnrevealedAyah = ayah
+          }
+          if (ayah != peeking) {
+            hiddenAyahs.add(ayah)
+            val useWordRects = hasWordData && (effective > 0 || hifzConfig.showAyahNumbers)
+            if (useWordRects) {
+              val remainingByLine = words.drop(effective).groupBy { it.line }
+              for ((lineId, lineWords) in remainingByLine) {
+                val minLeft = lineWords.minOf { it.left }
+                val maxRight = lineWords.maxOf { it.right }
+                val firstWord = lineWords.first()
+                val rawRect = AyahHighlight(
                   ayahId = firstWord.id,
                   page = page,
                   sura = ayah.sura,
@@ -842,20 +935,25 @@ class QuranLineByLinePresenter @Inject constructor(
                   left = minLeft,
                   right = maxRight
                 )
-              )
+                trimForAyahMarker(rawRect, ayah)?.let(coveredRects::add)
+              }
+            } else {
+              ayahRectsByAyah[ayah].orEmpty().forEach { rawRect ->
+                trimForAyahMarker(rawRect, ayah)?.let(coveredRects::add)
+              }
             }
-          } else {
-            coveredRects.addAll(ayahRectsByAyah[ayah].orEmpty())
           }
         }
       }
 
+      val activeAyah = lastProgressedAyah ?: firstUnrevealedAyah ?: ordered.firstOrNull()
       readingEventPresenter.reportHifzProgress(
         LineHifzProgress(
           page = page,
           revealedAyahs = revealedAyahCount,
           totalAyahs = ordered.size,
-          revealedWords = revealedWordCount
+          revealedWords = revealedWordCount,
+          activeAyah = activeAyah
         )
       )
       if (hiddenAyahs.isEmpty()) {
@@ -956,7 +1054,11 @@ class QuranLineByLinePresenter @Inject constructor(
     }
     val rowBytes = alphaBitmap.rowBytes
     val byteBuffer = ByteBuffer.wrap(bufferBytes, 0, rowBytes * h)
-    alphaBitmap.copyPixelsToBuffer(byteBuffer)
+    try {
+      alphaBitmap.copyPixelsToBuffer(byteBuffer)
+    } catch (_: RuntimeException) {
+      return profile
+    }
     val yStart = (h * 0.28f).toInt().coerceIn(0, h - 1)
     val yEnd = (h * 0.75f).toInt().coerceIn(yStart + 1, h)
     var y = yStart

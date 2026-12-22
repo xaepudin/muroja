@@ -21,6 +21,7 @@ class CollectionEntriesAdapter(
   private val quranInfo: QuranInfo,
   private val quranDisplayData: QuranDisplayData,
   private val onClick: (AyahCollectionEntry) -> Unit,
+  private val onOpenInReader: ((AyahCollectionEntry) -> Unit)? = null,
   private val onAddToHifz: (AyahCollectionEntry) -> Unit,
   private val onRename: (AyahCollectionEntry) -> Unit,
   private val onEditRange: (AyahCollectionEntry) -> Unit,
@@ -29,6 +30,14 @@ class CollectionEntriesAdapter(
 ) : RecyclerView.Adapter<CollectionEntriesAdapter.ViewHolder>() {
 
   private val items = ArrayList<AyahCollectionEntry>()
+  private var arabicPreviews: Map<Long, String> = emptyMap()
+
+  fun updateArabicPreviews(previews: Map<Long, String>) {
+    arabicPreviews = previews
+    if (items.isNotEmpty()) {
+      notifyItemRangeChanged(0, items.size)
+    }
+  }
 
   var reorderMode: Boolean = false
     set(value) {
@@ -110,6 +119,15 @@ class CollectionEntriesAdapter(
       entry.start,
       entry.end
     )
+    val previewText = arabicPreviews[entry.id]
+    if (!previewText.isNullOrBlank()) {
+      holder.arabicPreview.visibility = View.VISIBLE
+      holder.arabicPreview.typeface = com.quran.labs.androidquran.ui.util.TypefaceManager.getMeQuranTypeface(context)
+      holder.arabicPreview.text = previewText
+    } else {
+      holder.arabicPreview.visibility = View.GONE
+      holder.arabicPreview.text = null
+    }
     if (entry.note.isNotBlank()) {
       holder.note.visibility = View.VISIBLE
       holder.note.text = entry.note
@@ -124,11 +142,12 @@ class CollectionEntriesAdapter(
       entry.endSura,
       entry.endAyah
     )
-    holder.ayahCount.text = context.resources.getQuantityString(
+    val baseCount = context.resources.getQuantityString(
       R.plurals.collection_ayah_count,
       ayahCount,
       ayahCount
     )
+    holder.ayahCount.text = baseCount
 
     bindReorderControls(holder)
     holder.dragHandle.setOnTouchListener { _, event ->
@@ -147,7 +166,7 @@ class CollectionEntriesAdapter(
         setOnMenuItemClickListener { item ->
           when (item.itemId) {
             R.id.action_open_entry -> {
-              onClick(entry)
+              (onOpenInReader ?: onClick)(entry)
               true
             }
 
@@ -202,6 +221,7 @@ class CollectionEntriesAdapter(
     val number: TextView = itemView.findViewById(R.id.entry_number)
     val name: TextView = itemView.findViewById(R.id.entry_name)
     val range: TextView = itemView.findViewById(R.id.entry_range)
+    val arabicPreview: TextView = itemView.findViewById(R.id.entry_arabic_preview)
     val note: TextView = itemView.findViewById(R.id.entry_note)
     val ayahCount: TextView = itemView.findViewById(R.id.entry_ayah_count)
     val dragHandle: ImageView = itemView.findViewById(R.id.drag_handle)

@@ -1,37 +1,82 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.quran.labs.androidquran.ui.fragment
 
-import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.appcompat.app.AlertDialog
-import androidx.recyclerview.widget.ConcatAdapter
-import androidx.recyclerview.widget.DefaultItemAnimator
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.google.android.material.snackbar.Snackbar
+import com.quran.data.core.QuranInfo
+import com.quran.data.model.bookmark.Tag
 import com.quran.labs.androidquran.QuranApplication
 import com.quran.labs.androidquran.R
-import com.quran.data.core.QuranInfo
-import com.quran.data.dao.BookmarkSortOrder
+import com.quran.labs.androidquran.common.ui.core.CollectionNames
 import com.quran.labs.androidquran.common.ui.core.HighlightColors
+import com.quran.labs.androidquran.common.ui.core.QuranIcons
 import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.dao.bookmark.BookmarkRawResult
 import com.quran.labs.androidquran.model.bookmark.LegacyBookmarksMigrator
@@ -42,71 +87,49 @@ import com.quran.labs.androidquran.presenter.bookmark.BookmarkView
 import com.quran.labs.androidquran.presenter.bookmark.BookmarksContextualModePresenter
 import com.quran.labs.androidquran.ui.BookmarkListActivity
 import com.quran.labs.androidquran.ui.QuranActivity
-import com.quran.labs.androidquran.ui.collection.CollectionDetailActivity
+import com.quran.labs.androidquran.ui.collection.CollectionComposeSheets
 import com.quran.labs.androidquran.ui.collection.CollectionDialogs
 import com.quran.labs.androidquran.ui.collection.CollectionReadingActivity
+import com.quran.labs.androidquran.ui.collection.CollectionSharing
 import com.quran.labs.androidquran.ui.collection.CollectionToHifz
 import com.quran.labs.androidquran.ui.helpers.BookmarkUIConverter
-import com.quran.labs.androidquran.ui.helpers.QuranListAdapter
 import com.quran.labs.androidquran.ui.helpers.QuranListAdapter.QuranTouchListener
 import com.quran.labs.androidquran.ui.helpers.QuranRow
-import com.quran.labs.androidquran.ui.helpers.SingleViewAdapter
 import com.quran.labs.androidquran.ui.notes.AyahNotesActivity
 import com.quran.labs.androidquran.util.QuranSettings
-import com.quran.mobile.feature.sync.BookmarksSignInCard
-import com.quran.mobile.feature.sync.BookmarksSignInCardState
-import com.quran.mobile.feature.sync.QuranSyncActivity
-import com.quran.mobile.feature.sync.QuranSyncManager
 import com.quran.mobile.collection.AyahCollectionDao
 import com.quran.mobile.collection.AyahNoteDao
 import com.quran.mobile.collection.HifzEntryDao
 import com.quran.mobile.collection.model.AyahCollection
+import com.quran.mobile.feature.sync.QuranSyncManager
 import dev.zacsweers.metro.Inject
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
+/**
+ * Option 1 · Unified Library Shelf for the Collections Tab.
+ *
+ * Surfaces previously hidden collection features directly on the tab:
+ * - Visible `Packs` (curated starter library) & `Import` pills in header
+ * - `Pinned & Daily Wird` horizontal shelf for 1-tap access
+ * - Calm `My library` collection rows with direct `Read` action & clean action sheet on long-press
+ * - Preserves `Tadabbur Notes` and `Reading Bookmarks` cleanly below
+ */
 class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
-  private var bookmarksSwipeRefresh: SwipeRefreshLayout? = null
-  private var recyclerView: RecyclerView? = null
-  private var bookmarksAdapter: QuranListAdapter? = null
-  private var baseRows: Array<QuranRow> = emptyArray()
-  private var tagMap: Map<String, com.quran.data.model.bookmark.Tag> = emptyMap()
-  private var collections: List<AyahCollection> = emptyList()
-  private var tadabburNoteCount: Int = 0
-  private var emptyStateAdapter: SingleViewAdapter? = null
 
-  @Inject
-  lateinit var bookmarkPresenter: BookmarkPresenter
+  private val readingBookmarkRowsState = mutableStateOf<List<QuranRow>>(emptyList())
+  private val oldPageBookmarksState = mutableStateOf<Tag?>(null)
 
-  @Inject
-  lateinit var bookmarksContextualModePresenter: BookmarksContextualModePresenter
-
-  @Inject
-  lateinit var bookmarkUIConverter: BookmarkUIConverter
-
-  @Inject
-  lateinit var legacyBookmarksMigrator: LegacyBookmarksMigrator
-
-  @Inject
-  lateinit var syncManager: QuranSyncManager
-
-  @Inject
-  lateinit var collectionDao: AyahCollectionDao
-
-  @Inject
-  lateinit var hifzEntryDao: HifzEntryDao
-
-  @Inject
-  lateinit var ayahNoteDao: AyahNoteDao
-
-  @Inject
-  lateinit var quranInfo: QuranInfo
-
-  @Inject
-  lateinit var unifiedCollectionMigrator: UnifiedCollectionMigrator
-
-  @Inject
-  lateinit var quranSettings: QuranSettings
+  @Inject lateinit var bookmarkPresenter: BookmarkPresenter
+  @Inject lateinit var bookmarksContextualModePresenter: BookmarksContextualModePresenter
+  @Inject lateinit var bookmarkUIConverter: BookmarkUIConverter
+  @Inject lateinit var legacyBookmarksMigrator: LegacyBookmarksMigrator
+  @Inject lateinit var syncManager: QuranSyncManager
+  @Inject lateinit var collectionDao: AyahCollectionDao
+  @Inject lateinit var hifzEntryDao: HifzEntryDao
+  @Inject lateinit var ayahNoteDao: AyahNoteDao
+  @Inject lateinit var quranInfo: QuranInfo
+  @Inject lateinit var unifiedCollectionMigrator: UnifiedCollectionMigrator
+  @Inject lateinit var quranSettings: QuranSettings
 
   override fun onAttach(context: Context) {
     super.onAttach(context)
@@ -115,141 +138,18 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
   }
 
   override fun onCreateView(
-    inflater: LayoutInflater, container: ViewGroup?,
+    inflater: LayoutInflater,
+    container: ViewGroup?,
     savedInstanceState: Bundle?
-  ): View? {
-    val view = inflater.inflate(R.layout.quran_bookmarks_list, container, false)
-
-    val context = requireContext()
-    val bookmarksSwipeRefresh = view.findViewById<SwipeRefreshLayout>(R.id.bookmarks_swipe_refresh)
-    this.bookmarksSwipeRefresh = bookmarksSwipeRefresh
-    bookmarksSwipeRefresh.setOnRefreshListener { onRefreshBookmarks() }
-    updatePullToRefresh(syncManager.canTriggerSync, syncManager.syncNowInProgress.value)
-
-    val recyclerView = view.findViewById<RecyclerView>(R.id.recycler_view)
-    recyclerView.setLayoutManager(LinearLayoutManager(context))
-    recyclerView.setItemAnimator(DefaultItemAnimator())
-    this.recyclerView = recyclerView
-
-    val reminder = SingleViewAdapter({ parent ->
-      inflater.inflate(R.layout.bookmark_migration_pending, parent, false)
-    })
-    reminder.isShown = legacyBookmarksMigrator.failure.value != null
-
-    val signInCardAdapter = SingleViewAdapter({ parent ->
-      ComposeView(parent.context).apply {
-        layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        setContent {
-          QuranTheme {
-            BookmarksSignInCard(
-              syncManager = syncManager,
-              onSignIn = { startActivity(QuranSyncActivity.signInIntent(context)) }
-            )
-          }
-        }
-      }
-    })
-    signInCardAdapter.isShown = !reminder.isShown &&
-        syncManager.bookmarksSignInCardStateFlow.value != BookmarksSignInCardState.Hidden
-
-    val bookmarksAdapter =
-      QuranListAdapter(context, recyclerView, emptyArray(), true)
-    bookmarksAdapter.setQuranTouchListener(this)
-    this.bookmarksAdapter = bookmarksAdapter
-
-    val emptyStateAdapter = SingleViewAdapter(
-      createView = { parent ->
-        ComposeView(parent.context).apply {
-          setContent {
-            QuranTheme {
-              BookmarksEmptyState()
-            }
-          }
-        }
-      },
-      // centered in the list, or just below the sign-in card
-      bindView = { view ->
-        val belowCard = signInCardAdapter.isShown
-        view.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, if (belowCard) WRAP_CONTENT else MATCH_PARENT)
-        val padding = if (belowCard) (48 * view.resources.displayMetrics.density).toInt() else 0
-        view.updatePadding(top = padding, bottom = padding)
-      }
-    )
-    emptyStateAdapter.isShown = false
-    this.emptyStateAdapter = emptyStateAdapter
-    recyclerView.setAdapter(ConcatAdapter(reminder, signInCardAdapter, bookmarksAdapter, emptyStateAdapter))
-
-    ViewCompat.setOnApplyWindowInsetsListener(
-      recyclerView
-    ) { v: View, insets: WindowInsetsCompat ->
-      val innerPadding = insets.getInsets(
-        WindowInsetsCompat.Type.systemBars() or
-            WindowInsetsCompat.Type.displayCutout()
-      )
-      // top, left, right are handled by QuranActivity
-      v.setPadding(
-        0,
-        0,
-        0,
-        innerPadding.bottom
-      )
-      insets
-    }
-    val owner = viewLifecycleOwner
-    owner.lifecycleScope.launch {
-      owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-        // a zero-height first item makes the list look scrolled, which blocks pull-to-refresh
-        launch {
-          combine(
-            legacyBookmarksMigrator.failure,
-            syncManager.bookmarksSignInCardStateFlow,
-            ::Pair
-          ).collect { (failure, state) ->
-            if (reminder.isShown != (failure != null)) {
-              reminder.isShown = failure != null
-              emptyStateAdapter.isShown = failure == null && bookmarksAdapter.itemCount == 0
-            }
-            val shown = failure == null && state != BookmarksSignInCardState.Hidden
-            if (signInCardAdapter.isShown != shown) {
-              signInCardAdapter.isShown = shown
-              emptyStateAdapter.notifyItemRangeChanged(0, emptyStateAdapter.itemCount)
-            }
-          }
-        }
-        combine(
-          syncManager.canTriggerSyncFlow,
-          syncManager.syncNowInProgress,
-          ::Pair
-        ).collect { (canTriggerSync, isSyncing) ->
-          updatePullToRefresh(canTriggerSync, isSyncing)
-        }
-      }
-    }
-    return view
-  }
-
-  override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-    super.onViewCreated(view, savedInstanceState)
-
-    viewLifecycleOwner.lifecycleScope.launch {
+  ): View {
+    lifecycleScope.launch {
       unifiedCollectionMigrator.migrateIfNeeded()
     }
-
-    val owner = viewLifecycleOwner
-    owner.lifecycleScope.launch {
-      owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-        collectionDao.collectionsFlow().collect { collections ->
-          this@BookmarksFragment.collections = collections
-          rebuildRows()
-        }
-      }
-    }
-
-    owner.lifecycleScope.launch {
-      owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-        ayahNoteDao.noteCountFlow().collect { count ->
-          tadabburNoteCount = count
-          rebuildRows()
+    return ComposeView(requireContext()).apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+      setContent {
+        QuranTheme {
+          CollectionsLibraryContent()
         }
       }
     }
@@ -260,7 +160,6 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
     bookmarkPresenter.setTagsSectionVisible(true)
     bookmarkPresenter.ensureReadingBookmarksExpanded()
     bookmarkPresenter.bind(this)
-    // The tag-based collection grouping is replaced by the new ayah collections.
     if (bookmarkPresenter.isGroupedByTags) {
       bookmarkPresenter.toggleGroupByTags()
     }
@@ -273,117 +172,642 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
     super.onStop()
   }
 
-  override fun onDestroyView() {
-    bookmarksSwipeRefresh?.isRefreshing = false
-    bookmarksSwipeRefresh = null
-    recyclerView = null
-    bookmarksAdapter = null
-    emptyStateAdapter = null
-    super.onDestroyView()
-  }
-
-  private fun onRefreshBookmarks() {
-    if (syncManager.canTriggerSync) {
-      syncManager.syncNow()
-    } else {
-      bookmarksSwipeRefresh?.isRefreshing = false
-    }
-  }
-
-  // also overrides the restored spinner state
-  private fun updatePullToRefresh(canTriggerSync: Boolean, isSyncing: Boolean) {
-    bookmarksSwipeRefresh?.isEnabled = canTriggerSync
-    bookmarksSwipeRefresh?.isRefreshing = canTriggerSync && isSyncing
-  }
-
   override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {
     super.onCreateOptionsMenu(menu, inflater)
-    val sortItem = menu.findItem(R.id.sort)
-    if (sortItem != null) {
-      // Saved tab now contains Reading Bookmarks and unified Collections only;
-      // Recent Pages live in their own History modal.
-      sortItem.isVisible = false
-      sortItem.isEnabled = false
+    menu.findItem(R.id.sort)?.apply {
+      isVisible = false
+      isEnabled = false
     }
-  }
-
-  override fun onOptionsItemSelected(item: MenuItem): Boolean {
-    val itemId = item.itemId
-    val bookmarkPresenter = bookmarkPresenter
-
-    when (itemId) {
-      R.id.sort_date -> {
-        bookmarkPresenter.setSortOrder(BookmarkSortOrder.SORT_DATE_ADDED)
-        item.isChecked = true
-        return true
-      }
-
-      R.id.sort_location -> {
-        bookmarkPresenter.setSortOrder(BookmarkSortOrder.SORT_LOCATION)
-        item.isChecked = true
-        return true
-      }
-
-      R.id.group_by_tags -> {
-        bookmarkPresenter.toggleGroupByTags()
-        item.isChecked = bookmarkPresenter.isGroupedByTags
-        return true
-      }
-
-      R.id.show_recents -> {
-        bookmarkPresenter.toggleShowRecents()
-        item.isChecked = bookmarkPresenter.isShowingRecents
-        return true
-      }
-
-      R.id.show_date -> {
-        bookmarkPresenter.toggleShowDate()
-        bookmarksAdapter?.setShowDate(bookmarkPresenter.isDateShowing)
-        item.isChecked = bookmarkPresenter.isDateShowing
-        return true
-      }
-    }
-
-    return super.onOptionsItemSelected(item)
   }
 
   override fun onNewRawData(rawItems: BookmarkRawResult) {
-    val items = bookmarkUIConverter.convertToUIResult(requireContext(), rawItems)
+    val ctx = context ?: return
+    val items = bookmarkUIConverter.convertToUIResult(ctx, rawItems)
+    oldPageBookmarksState.value = bookmarkPresenter.oldPageBookmarksToExplain(rawItems)
+    readingBookmarkRowsState.value = items.rows.filter { it.isReadingBookmark }
+  }
 
-    val bookmarksAdapter = bookmarksAdapter
-    val bookmarkPresenter = bookmarkPresenter
-    if (bookmarksAdapter != null) {
-      if (bookmarksContextualModePresenter.isInActionMode()) {
-        bookmarksContextualModePresenter.finishActionMode()
+  @Composable
+  private fun CollectionsLibraryContent() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val useDark = isSystemInDarkTheme()
+
+    val collections by collectionDao.collectionsFlow().collectAsState(initial = emptyList())
+    val tadabburNoteCount by ayahNoteDao.noteCountFlow().collectAsState(initial = 0)
+    val readingBookmarks = readingBookmarkRowsState.value
+    val oldPageTag = oldPageBookmarksState.value
+    val migrationFailure by legacyBookmarksMigrator.failure.collectAsState()
+    val migrationRetrying by legacyBookmarksMigrator.isRetrying.collectAsState()
+
+    var actionSheetCollection by remember { mutableStateOf<AyahCollection?>(null) }
+
+    val pinnedCollections = remember(collections) {
+      collections.filter { it.pinned }
+    }
+
+    val emerald = if (useDark) Color(0xFF38C28F) else Color(0xFF187A59)
+    val amber = if (useDark) Color(0xFFE2A03F) else Color(0xFFC47D1A)
+
+    fun openCollection(collection: AyahCollection, startOnEntries: Boolean = false) {
+      val openEntries = startOnEntries || collection.entryCount <= 0
+      startActivity(
+        CollectionReadingActivity.intent(
+          context = context,
+          collectionId = collection.id,
+          initialTab = if (openEntries) CollectionReadingActivity.TAB_ENTRIES else CollectionReadingActivity.TAB_READ
+        )
+      )
+    }
+
+    fun openStarterPacks() {
+      val act = activity ?: return
+      CollectionComposeSheets.showStarterPackLibrarySheet(act) { pack ->
+        scope.launch {
+          val count = StarterPacks.importCollectionPack(act, collectionDao, pack)
+          Toast.makeText(
+            act,
+            act.getString(R.string.collection_import_success, act.getString(pack.nameRes), count),
+            Toast.LENGTH_SHORT
+          ).show()
+        }
       }
-      bookmarksAdapter.setShowTags(false)
-      bookmarksAdapter.setShowDate(bookmarkPresenter.isDateShowing)
-      // Keep only Reading Bookmarks here (non-collapsible); Recent Pages moved to History and
-      // Highlights/Tags are unified into Collections.
-      val rows = items.rows
-        .filter { row -> row.isReadingBookmarksHeader || row.isReadingBookmark }
-        .map { row ->
-          if (row.isReadingBookmarksHeader) {
-            QuranRow.Builder()
-              .withType(QuranRow.READING_BOOKMARKS_HEADER)
-              .withText(row.text)
-              .build()
-          } else {
-            row
+    }
+
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(colorResource(R.color.surface))
+    ) {
+      LazyColumn(
+        contentPadding = PaddingValues(
+          start = 16.dp,
+          end = 16.dp,
+          top = 14.dp,
+          bottom = 96.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier
+          .fillMaxSize()
+          .navigationBarsPadding()
+      ) {
+        // Optional migration notices
+        migrationFailure?.let { failure ->
+          item(key = "migration_notice") {
+            BookmarkMigrationNotice(
+              failure = failure,
+              retrying = migrationRetrying,
+              onRetry = { (activity as? QuranActivity)?.retryBookmarkMigration(failure) },
+              onDismiss = { legacyBookmarksMigrator.dismiss(failure) }
+            )
           }
         }
-      baseRows = rows.toTypedArray()
-      tagMap = items.tagMap
-      rebuildRows()
 
-      // The collections section is always present, so the old full-screen empty state would
-      // cover it. Its composable is kept, but the list itself handles the empty case.
-      emptyStateAdapter?.isShown = false
+        if (oldPageTag != null) {
+          item(key = "old_page_bookmarks") {
+            OldPageBookmarksCard(
+              onOpen = {
+                val tag = oldPageBookmarksState.value ?: return@OldPageBookmarksCard
+                bookmarkPresenter.dismissOldPageBookmarksCard()
+                oldPageBookmarksState.value = null
+                val name = CollectionNames.displayName(context, tag)
+                startActivity(BookmarkListActivity.collectionIntent(context, tag.id, name))
+              },
+              onDismiss = {
+                bookmarkPresenter.dismissOldPageBookmarksCard()
+                oldPageBookmarksState.value = null
+              }
+            )
+          }
+        }
+
+        // 1. Calm Library Header with visible Starter Packs & Import pills
+        item(key = "collections_header") {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = stringResource(R.string.collections_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Text(
+                text = pluralStringResource(
+                  R.plurals.collections_count_summary,
+                  collections.size,
+                  collections.size
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = emerald.copy(alpha = if (useDark) 0.18f else 0.12f),
+              border = BorderStroke(1.dp, emerald.copy(alpha = 0.36f)),
+              modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(role = Role.Button, onClick = ::openStarterPacks)
+            ) {
+              Text(
+                text = "✦ ${stringResource(R.string.collection_packs_short)}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = emerald,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+              )
+            }
+          }
+        }
+
+        // 2. Pinned Horizontal Shelf
+        if (pinnedCollections.isNotEmpty()) {
+          item(key = "pinned_shelf") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              ShelfKicker(stringResource(R.string.collection_shelf_pinned))
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(items = pinnedCollections, key = { "pin_${it.id}" }) { col ->
+                  val swatch = col.color?.let { HighlightColors[it].color } ?: emerald
+                  Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                      .width(168.dp)
+                      .clip(RoundedCornerShape(14.dp))
+                      .combinedClickable(
+                        onClick = { openCollection(col) },
+                        onLongClick = { actionSheetCollection = col }
+                      )
+                  ) {
+                    Column(
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                      verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                      ) {
+                        Box(
+                          modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                        )
+                        Text(
+                          text = pluralStringResource(
+                            R.plurals.collection_entry_count,
+                            col.entryCount,
+                            col.entryCount
+                          ),
+                          style = MaterialTheme.typography.labelSmall,
+                          fontSize = 10.5.sp,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1
+                        )
+                      }
+                      Text(
+                        text = col.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // 3. My Library (All Collections) or Clean Empty State
+        item(key = "collections_library") {
+          if (collections.isEmpty()) {
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerLow,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 20.dp, vertical = 22.dp)
+              ) {
+                Icon(
+                  imageVector = QuranIcons.CollectionsBookmark,
+                  contentDescription = null,
+                  tint = emerald,
+                  modifier = Modifier.size(32.dp)
+                )
+                Text(
+                  text = stringResource(R.string.collections_empty_title),
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.Bold,
+                  textAlign = TextAlign.Center
+                )
+                Text(
+                  text = stringResource(R.string.collections_empty_subtitle),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Button(
+                    onClick = { onCreateCollection() },
+                    shape = RoundedCornerShape(10.dp)
+                  ) {
+                    Text(stringResource(R.string.collection_create))
+                  }
+                  OutlinedButton(
+                    onClick = ::openStarterPacks,
+                    shape = RoundedCornerShape(10.dp)
+                  ) {
+                    Text("✦ ${stringResource(R.string.collection_packs_short)}")
+                  }
+                }
+              }
+            }
+          } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              ShelfKicker(stringResource(R.string.collection_shelf_library))
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+              ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                  collections.forEachIndexed { idx, col ->
+                    val swatch = col.color?.let { HighlightColors[it].color } ?: emerald
+                    val countText = pluralStringResource(
+                      R.plurals.collection_entry_count,
+                      col.entryCount,
+                      col.entryCount
+                    )
+                    val subtitle = buildList {
+                      add(countText)
+                      if (col.note.isNotBlank()) add(col.note)
+                    }.joinToString(" · ")
+
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                          onClick = { openCollection(col) },
+                          onLongClick = { actionSheetCollection = col }
+                        )
+                        .padding(start = 13.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(11.dp)
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .width(4.dp)
+                          .height(30.dp)
+                          .clip(RoundedCornerShape(999.dp))
+                          .background(swatch)
+                      )
+                      Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                      ) {
+                        Text(
+                          text = col.name,
+                          style = MaterialTheme.typography.bodyMedium,
+                          fontWeight = FontWeight.Bold,
+                          color = MaterialTheme.colorScheme.onSurface,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                          text = subtitle,
+                          style = MaterialTheme.typography.bodySmall,
+                          fontSize = 11.5.sp,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                      }
+                      if (col.entryCount > 0) {
+                        Surface(
+                          shape = RoundedCornerShape(999.dp),
+                          color = emerald.copy(alpha = if (useDark) 0.18f else 0.11f),
+                          modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(role = Role.Button) { openCollection(col, startOnEntries = false) }
+                        ) {
+                          Text(
+                            text = stringResource(R.string.collection_tab_read),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = emerald,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                          )
+                        }
+                      } else {
+                        Icon(
+                          imageVector = QuranIcons.ChevronRight,
+                          contentDescription = null,
+                          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                          modifier = Modifier.size(18.dp)
+                        )
+                      }
+                    }
+
+                    if (idx < collections.lastIndex) {
+                      HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // 4. Tadabbur Notes Card (Preserved!)
+        item(key = "tadabbur_notes_card") {
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(16.dp))
+              .clickable(role = Role.Button) {
+                startActivity(AyahNotesActivity.intent(context))
+              }
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(34.dp)
+                  .clip(CircleShape)
+                  .background(amber.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+              ) {
+                Icon(
+                  imageVector = QuranIcons.Notes,
+                  contentDescription = null,
+                  tint = amber,
+                  modifier = Modifier.size(18.dp)
+                )
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = stringResource(R.string.ayah_notes_title),
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                  text = pluralStringResource(R.plurals.ayah_notes_count, tadabburNoteCount, tadabburNoteCount),
+                  style = MaterialTheme.typography.bodySmall,
+                  fontSize = 11.5.sp,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+              Icon(
+                imageVector = QuranIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+          }
+        }
+
+        // 5. Reading Bookmarks Section (Preserved!)
+        if (readingBookmarks.isNotEmpty()) {
+          item(key = "reading_bookmarks_shelf") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              ShelfKicker(stringResource(R.string.reading_bookmarks))
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+              ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                  readingBookmarks.forEachIndexed { idx, row ->
+                    val bookmarkTint = row.imageFilterColorResource?.let { colorResource(it) } ?: emerald
+                    val bookmarkIconRes = row.imageResource ?: R.drawable.ic_bookmark_filled_24
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                          (activity as? QuranActivity)?.jumpTo(row)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(11.dp)
+                    ) {
+                      Icon(
+                        painter = painterResource(bookmarkIconRes),
+                        contentDescription = row.imageContentDescription,
+                        tint = bookmarkTint,
+                        modifier = Modifier.size(20.dp)
+                      )
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                          text = row.text,
+                          style = MaterialTheme.typography.bodyMedium,
+                          fontWeight = FontWeight.SemiBold,
+                          color = MaterialTheme.colorScheme.onSurface,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                        val meta = row.metadata
+                        if (!meta.isNullOrBlank()) {
+                          Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                          )
+                        }
+                      }
+                      Icon(
+                        imageVector = QuranIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                      )
+                    }
+                    if (idx < readingBookmarks.lastIndex) {
+                      HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Clean round '+' FAB
+      FloatingActionButton(
+        onClick = { onCreateCollection() },
+        shape = CircleShape,
+        containerColor = emerald,
+        contentColor = Color.White,
+        modifier = Modifier
+          .align(Alignment.BottomEnd)
+          .navigationBarsPadding()
+          .padding(18.dp)
+          .size(52.dp)
+      ) {
+        Icon(
+          painter = painterResource(R.drawable.ic_add_24),
+          contentDescription = stringResource(R.string.collection_create),
+          modifier = Modifier.size(24.dp)
+        )
+      }
+    }
+
+    // Shared Collection Actions Sheet (on long-press, zero PopupLayout leaks)
+    actionSheetCollection?.let { col ->
+      val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+      ModalBottomSheet(
+        onDismissRequest = { actionSheetCollection = null },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 18.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Text(
+            text = col.name,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+          )
+          Text(
+            text = pluralStringResource(R.plurals.collection_entry_count, col.entryCount, col.entryCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+              onClick = {
+                actionSheetCollection = null
+                openCollection(col, startOnEntries = false)
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(stringResource(R.string.collection_tab_read))
+            }
+            OutlinedButton(
+              onClick = {
+                actionSheetCollection = null
+                openCollection(col, startOnEntries = true)
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(stringResource(R.string.collection_tab_entries))
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+              onClick = {
+                actionSheetCollection = null
+                scope.launch { collectionDao.setPinned(col.id, !col.pinned) }
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(stringResource(if (col.pinned) R.string.collection_unpin_top else R.string.collection_pin_top))
+            }
+            OutlinedButton(
+              onClick = {
+                actionSheetCollection = null
+                activity?.let { act ->
+                  CollectionToHifz.addCollection(act, quranInfo, collectionDao, hifzEntryDao, col)
+                }
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(stringResource(R.string.collection_action_to_hifz))
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+              onClick = {
+                actionSheetCollection = null
+                activity?.let { act -> CollectionDialogs.showRenameCollection(act, collectionDao, col) }
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(stringResource(R.string.collection_action_settings))
+            }
+            OutlinedButton(
+              onClick = {
+                actionSheetCollection = null
+                activity?.let { act -> CollectionDialogs.showDeleteCollection(act, collectionDao, col) }
+              },
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(
+                text = stringResource(R.string.collection_delete),
+                color = MaterialTheme.colorScheme.error
+              )
+            }
+          }
+        }
+      }
     }
   }
 
+  @Composable
+  private fun ShelfKicker(text: String) {
+    Text(
+      text = text.uppercase(),
+      style = MaterialTheme.typography.labelSmall,
+      fontSize = 11.sp,
+      fontWeight = FontWeight.Bold,
+      letterSpacing = 0.6.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+  }
+
+  // QuranTouchListener & BookmarksContextualModePresenter compatibility hooks
   override fun onCreateCollection() {
-    CollectionDialogs.showCreateCollection(requireActivity(), collectionDao)
+    activity?.let { CollectionDialogs.showCreateCollection(it, collectionDao) }
   }
 
   override fun onReadCollection(collectionId: Long) {
@@ -392,305 +816,34 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
 
   override fun onImportStarterDuas() {
     val ctx = context ?: return
-    viewLifecycleOwner.lifecycleScope.launch {
+    lifecycleScope.launch {
       val added = StarterPacks.importStarterDuasCollection(ctx, collectionDao)
       val count = if (added > 0) added else StarterPacks.QURANIC_DUAS.size
-      Toast.makeText(
-        ctx,
-        ctx.getString(R.string.starter_duas_imported, count),
-        Toast.LENGTH_SHORT
-      ).show()
+      Toast.makeText(ctx, ctx.getString(R.string.starter_duas_imported, count), Toast.LENGTH_SHORT).show()
     }
   }
 
   override fun onImportStarterHifz() {
     val ctx = context ?: return
-    viewLifecycleOwner.lifecycleScope.launch {
+    lifecycleScope.launch {
       val count = StarterPacks.importStarterHifzTargets(ctx, quranInfo, hifzEntryDao)
-      Toast.makeText(
-        ctx,
-        ctx.getString(R.string.starter_hifz_imported, count),
-        Toast.LENGTH_SHORT
-      ).show()
+      Toast.makeText(ctx, ctx.getString(R.string.starter_hifz_imported, count), Toast.LENGTH_SHORT).show()
     }
   }
 
   override fun onClick(row: QuranRow, position: Int) {
-    val bookmarksAdapter = bookmarksAdapter
-    val bookmarksContextualModePresenter = bookmarksContextualModePresenter
-    if (bookmarksAdapter != null) {
-      if (bookmarksContextualModePresenter.isInActionMode()) {
-        val checked = isValidSelection(row) && !bookmarksAdapter.isItemChecked(position)
-        bookmarksAdapter.setItemChecked(position, checked)
-        bookmarksContextualModePresenter.invalidateActionMode(false)
-      } else {
-        bookmarksAdapter.setItemChecked(position, false)
-        when {
-          row.isTadabburNotes -> {
-            startActivity(AyahNotesActivity.intent(requireContext()))
-            return
-          }
-
-          row.isCollectionsHeader -> {
-            // Collections header is intentionally uncollapsible
-            return
-          }
-
-          row.isCollection -> {
-            startActivity(CollectionDetailActivity.intent(requireContext(), row.collectionId))
-            return
-          }
-
-          else -> handleRowClicked(activity, row)
-        }
-      }
-    }
+    (activity as? QuranActivity)?.jumpTo(row)
   }
 
-  /**
-   * The trailing chevron on a collection header, and a tap anywhere on a highlight color row,
-   * open that collection or color as its own screen.
-   */
-  override fun onOpenClicked(row: QuranRow, position: Int) {
-    if (bookmarksContextualModePresenter.isInActionMode()) {
-      // while selecting, the chevron is part of the row rather than a way out of the screen
-      onClick(row, position)
-      return
-    }
+  override fun onLongClick(row: QuranRow, position: Int): Boolean = false
 
-    val tagId = row.tagId ?: return
-    startActivity(BookmarkListActivity.collectionIntent(requireContext(), tagId, row.text))
-  }
+  fun prepareContextualMenu(menu: Menu) = Unit
 
-  override fun onLongClick(row: QuranRow, position: Int): Boolean {
-    if (row.isCollection) {
-      val resolved = collections.firstOrNull { it.id == row.collectionId }
-        ?: AyahCollection(row.collectionId, row.text, row.itemCount ?: 0, row.metadata.orEmpty())
-      showCollectionOptions(resolved)
-      return true
-    }
-    if (isValidSelection(row)) {
-      val bookmarksAdapter = bookmarksAdapter
-      val bookmarksContextualModePresenter = bookmarksContextualModePresenter
-      if (bookmarksAdapter != null) {
-        bookmarksAdapter.setItemChecked(position, !bookmarksAdapter.isItemChecked(position))
-        if (bookmarksContextualModePresenter.isInActionMode() && bookmarksAdapter.getCheckedItems()
-            .isEmpty()
-        ) {
-          bookmarksContextualModePresenter.finishActionMode()
-        } else {
-          bookmarksContextualModePresenter.invalidateActionMode(true)
-        }
-        return true
-      }
-    }
-    return false
-  }
+  fun onContextualActionClicked(itemId: Int): Boolean = false
 
-  private fun rebuildRows() {
-    val adapter = bookmarksAdapter ?: return
-    val merged = baseRows.toMutableList()
-    val highlightIndex = merged.indexOfFirst { it.rowType == QuranRow.HIGHLIGHTS_HEADER }
-    val insertAt = if (highlightIndex >= 0) highlightIndex else merged.size
-    val extraRows = mutableListOf<QuranRow>()
-    // Place Tadabbur Notes below Reading Bookmarks and above Collections
-    extraRows += QuranRow.Builder()
-      .withType(QuranRow.TADABBUR_NOTES)
-      .withText(getString(R.string.ayah_notes_title))
-      .withItemCount(tadabburNoteCount)
-      .build()
-    extraRows += QuranRow.Builder()
-      .withType(QuranRow.COLLECTIONS_HEADER)
-      .withText(getString(R.string.quran_collections))
-      .build()
-    if (collections.isEmpty()) {
-      extraRows += QuranRow.Builder()
-        .withType(QuranRow.STARTER_PACK_CARD)
-        .build()
-    } else {
-      collections.mapTo(extraRows) { collection ->
-        val builder = QuranRow.Builder()
-          .withType(QuranRow.COLLECTION)
-          .withText(collection.name)
-          .withMetadata(collection.note.takeIf { it.isNotBlank() })
-          .withItemCount(collection.entryCount)
-          .withCollectionId(collection.id)
-        collection.color?.let { color ->
-          builder.withImageOverlayColorResource(HighlightColors[color].colorResourceId)
-        }
-        builder.build()
-      }
-    }
-    merged.addAll(insertAt, extraRows)
-    adapter.setElements(merged.toTypedArray(), tagMap)
-    adapter.notifyDataSetChanged()
-  }
-
-  private fun showCollectionOptions(collection: AyahCollection) {
-    val actions = mutableListOf<Pair<String, () -> Unit>>()
-    if (collection.entryCount > 0) {
-      actions += getString(R.string.collection_read) to {
-        startActivity(CollectionReadingActivity.intent(requireContext(), collection.id))
-      }
-      actions += getString(R.string.collection_add_all_to_hifz) to {
-        CollectionToHifz.addCollection(
-          requireActivity(),
-          quranInfo,
-          collectionDao,
-          hifzEntryDao,
-          collection
-        )
-      }
-      actions += getString(R.string.collection_pin_shortcut) to {
-        com.quran.labs.androidquran.ui.collection.CollectionShortcuts.pinToHomeScreen(
-          requireContext(),
-          collection
-        )
-      }
-    }
-    actions += getString(R.string.collection_edit) to {
-      CollectionDialogs.showRenameCollection(requireActivity(), collectionDao, collection)
-    }
-    actions += getString(R.string.collection_delete) to {
-      CollectionDialogs.showDeleteCollection(requireActivity(), collectionDao, collection)
-    }
-    AlertDialog.Builder(requireContext())
-      .setTitle(collection.name)
-      .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
-        actions.getOrNull(which)?.second?.invoke()
-      }
-      .show()
-  }
-
-  private fun isValidSelection(selected: QuranRow): Boolean {
-    return selected.isBookmark || selected.isEditableCollectionHeader ||
-        selected.isPlacedReadingBookmark || selected.isHighlightedAyah
-  }
-
-  private val mOnUndoClickListener: View.OnClickListener = View.OnClickListener {
-    bookmarkPresenter.cancelDeletion()
-    bookmarkPresenter.requestData(true)
-  }
-
-  fun prepareContextualMenu(menu: Menu) {
-    val bookmarksAdapter = bookmarksAdapter
-    val bookmarkPresenter = bookmarkPresenter
-    if (bookmarksAdapter != null) {
-      val menuVisibility =
-        bookmarkPresenter.getContextualOperationsForItems(bookmarksAdapter.getCheckedItems())
-      menu.findItem(R.id.cab_edit_tag).isVisible = false
-      menu.findItem(R.id.cab_delete).isVisible = menuVisibility[1]
-      menu.findItem(R.id.cab_tag_bookmark).isVisible = false
-      menu.findItem(R.id.cab_new_tag)?.isVisible = false
-    }
-  }
-
-  fun onContextualActionClicked(itemId: Int): Boolean {
-    val currentActivity: Activity? = activity
-    val bookmarksAdapter = bookmarksAdapter
-    if (currentActivity is QuranActivity && bookmarksAdapter != null) {
-      when (itemId) {
-        R.id.cab_delete -> {
-          val selected: List<QuranRow> = bookmarksAdapter.getCheckedItems()
-          val size = selected.size
-          val res = resources
-          bookmarkPresenter.deleteAfterSomeTime(selected)
-          val recyclerView = recyclerView
-          if (recyclerView != null) {
-            val snackbar = Snackbar.make(
-              recyclerView,
-              res.getQuantityString(R.plurals.bookmark_tag_deleted, size, size),
-              BookmarkPresenter.DELAY_DELETION_DURATION_IN_MS
-            )
-            snackbar.setAction(R.string.undo, mOnUndoClickListener)
-            snackbar.setTextColor(res.getColor(R.color.default_text))
-            snackbar.getView()
-              .setBackgroundColor(res.getColor(R.color.snackbar_background_color))
-            snackbar.show()
-          }
-          return true
-        }
-
-        R.id.cab_new_tag -> {
-          currentActivity.addTag()
-          return true
-        }
-
-        R.id.cab_edit_tag -> {
-          handleTagEdit(currentActivity, bookmarksAdapter.getCheckedItems())
-          return true
-        }
-
-        R.id.cab_tag_bookmark -> {
-          handleTagBookmarks(currentActivity, bookmarksAdapter.getCheckedItems())
-          return true
-        }
-      }
-    }
-    return false
-  }
-
-  fun onCloseContextualActionMenu() {
-    bookmarksAdapter?.uncheckAll()
-  }
-
-  private fun handleRowClicked(activity: Activity?, row: QuranRow) {
-    when {
-      // tapping a collection header collapses or expands its group in place; the header's
-      // trailing chevron is what opens the collection as a screen
-      row.isBookmarkHeader && row.isCollapsible -> {
-        bookmarkPresenter.toggleCollectionCollapsed(row.tagId ?: return)
-      }
-
-      row.isHighlightsHeader -> {
-        bookmarkPresenter.toggleHighlightsCollapsed()
-      }
-
-      row.isReadingBookmarksHeader -> {
-        // Reading bookmarks header is intentionally uncollapsible
-      }
-
-      row.isTagsHeader && row.isCollapsible -> {
-        bookmarkPresenter.toggleTagsCollapsed()
-      }
-
-      row.isBookmarkHeader && !row.isCollapsible -> {
-        val tagId = row.tagId ?: return
-        startActivity(BookmarkListActivity.collectionIntent(requireContext(), tagId, row.text))
-      }
-
-      row.isRecentHeader && row.isCollapsible -> {
-        bookmarkPresenter.toggleShowRecents()
-      }
-
-      row.isHighlightColor -> {
-        val color = row.highlightColor
-        if (color != null) {
-          startActivity(BookmarkListActivity.highlightsIntent(requireContext(), color))
-        }
-      }
-
-      !row.isHeader && activity is QuranActivity -> {
-        activity.jumpTo(row)
-      }
-    }
-  }
-
-  private fun handleTagEdit(activity: QuranActivity, selected: List<QuranRow>) {
-    val tagId = selected.singleOrNull()?.tagId ?: return
-    // Rename the stored tag; the row's text may be localized.
-    val tag = bookmarksAdapter?.getTag(tagId) ?: return
-    activity.editTag(tag.id, tag.name)
-  }
-
-  private fun handleTagBookmarks(activity: QuranActivity, selected: List<QuranRow>) {
-    val ids = selected.mapNotNull { row -> row.bookmarkId }.toTypedArray()
-    activity.tagBookmarks(ids)
-  }
+  fun onCloseContextualActionMenu() = Unit
 
   companion object {
-    fun newInstance(): BookmarksFragment {
-      return BookmarksFragment()
-    }
+    fun newInstance(): BookmarksFragment = BookmarksFragment()
   }
 }

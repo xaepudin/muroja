@@ -68,6 +68,7 @@ object Constants {
   const val PREF_HAFIZ_AYAH_LONG_PRESS_STYLE = "hafizAyahLongPressStyle"
   const val PREF_HAFIZ_COVER_STYLE = "hafizCoverStyle"
   const val PREF_HAFIZ_KEEP_NAV_BAR = "hafizKeepNavBar"
+  const val PREF_HAFIZ_PRACTICE_MODE = "hafizPracticeMode"
   const val PREF_AYAH_BEFORE_TRANSLATION = "ayahBeforeTranslation"
   const val PREF_USE_DYSLEXIC_FONT = "useDyslexicFont"
   const val PREF_SPLIT_PAGE_AND_TRANSLATION = "splitPageAndTranslation"
@@ -111,6 +112,7 @@ object Constants {
   const val PREF_MOBILE_SYNC_LEGACY_BOOKMARKS_MIGRATED = "mobileSyncLegacyBookmarksMigrated"
   const val PREF_HAS_SEEN_MOVABLE_BOOKMARK_EDUCATION = "hasSeenMovableBookmarkEducation"
   const val PREF_LAST_SEEN_ANNOUNCEMENT = "lastSeenAnnouncement"
+  const val PREF_SHOW_OLD_PAGE_BOOKMARKS_CARD = "showOldPageBookmarksCard"
 
   // Themes
   const val THEME_LIGHT = "light"

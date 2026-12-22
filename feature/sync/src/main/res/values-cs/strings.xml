@@ -9,8 +9,10 @@
   <string name="quran_sync_entry_title">Mějte svůj Korán s sebou, kamkoli jdete</string>
   <string name="quran_sync_entry_subtitle">Synchronizujte svou cestu v aplikaci Korán, na Quran.com a v dalších propojených aplikacích.</string>
   <string name="quran_sync_footnote">Bezplatný účet od Quran Foundation, neziskové organizace, která stojí za Quran.com</string>
+  <string name="quran_sync_reminder_collection_created">Kolekce vytvořena</string>
+  <string name="quran_sync_reminder_subtitle">Přihlaste se a uvidíte ji na Quran.com i na všech svých zařízeních.</string>
+  <string name="quran_sync_reminder_sign_in">Přihlásit se</string>
   <string name="quran_sync_action_error">Nyní není možné aktualizovat synchronizaci.</string>
-  <string name="quran_sync_bookmarks_cta_dismiss">Zavřít</string>
   <string name="quran_sync_account_title">Účet a synchronizace</string>
   <string name="quran_sync_activity_title">Aktivita synchronizace</string>
   <string name="quran_sync_activity_footer">Posledních %s synchronizací v tomto zařízení.</string>
@@ -146,4 +148,13 @@
   <string name="quran_welcome_not_now">Teď ne</string>
   <string name="quran_welcome_orbit_phone">Telefon</string>
   <string name="quran_welcome_orbit_tablet">Tablet</string>
+  <string name="quran_sync_diagnostics">Diagnostika synchronizace</string>
+  <string name="quran_sync_report_summary">Zkontrolujte poslední výsledky synchronizace a údaje o aplikaci. Nic se neodesílá automaticky.</string>
+  <string name="quran_sync_review_report">Zkontrolovat hlášení</string>
+  <string name="quran_sync_share_report">Sdílet hlášení</string>
+  <string name="quran_sync_review_recording">Zkontrolovat soukromý záznam</string>
+  <string name="quran_sync_record_help">Záznam může obsahovat vaše poznámky, záložky, jméno, e-mail a další citlivé údaje. Sdílejte ho jen s někým, komu důvěřujete. Po restartu aplikace bude záznam po zbývající dobu pokračovat, ale předchozí události se ztratí.</string>
+  <string name="quran_sync_record_start">Zaznamenávat synchronizaci 15 minut</string>
+  <string name="quran_sync_record_stop">Zastavit záznam</string>
+  <string name="quran_sync_record_delete">Smazat záznam</string>
 </resources>

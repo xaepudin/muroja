@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -81,6 +82,7 @@ class CollectionJumpToEntrySheetWrapper(
 
   init {
     val composeView = ComposeView(context).apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
       setContent {
         QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
           JumpSheet()
@@ -371,6 +373,407 @@ class CollectionJumpToEntrySheetWrapper(
         entries = entries,
         currentEntryIndex = currentEntryIndex,
         onSelectEntry = onSelectEntry,
+        onDismissed = { hostContainer.removeView(wrapper) }
+      )
+      hostContainer.addView(
+        wrapper,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+      )
+    }
+  }
+}
+
+/**
+ * Unified Compose Material 3 Reader Appearance (`Aa`) bottom sheet for Collection Reading:
+ * consolidates Layout, Arabic Script, Translation, Arabic Text Size slider, Entry Sort, and
+ * Daily Wird checklist controls into one calm sheet.
+ */
+class CollectionAppearanceSheetWrapper(
+  context: Context,
+  private val initialMode: CollectionReadingMode,
+  private val initialStyle: CollectionArabicStyle,
+  private val initialShowTranslation: Boolean,
+  private val initialTextSizeSp: Int,
+  private val initialSort: CollectionEntrySort,
+  private val showSortSection: Boolean,
+  private val initialIsWird: Boolean,
+  private val onSelectMode: (CollectionReadingMode) -> Unit,
+  private val onSelectStyle: (CollectionArabicStyle) -> Unit,
+  private val onToggleTranslation: (Boolean) -> Unit,
+  private val onTextSizeChange: (Int) -> Unit,
+  private val onSelectSort: (CollectionEntrySort) -> Unit,
+  private val onToggleWird: (Boolean) -> Unit,
+  private val onResetWirdToday: () -> Unit,
+  private val onDismissed: () -> Unit
+) : FrameLayout(context) {
+
+  private var hasDismissed = false
+
+  init {
+    val composeView = ComposeView(context).apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+      setContent {
+        QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
+          AppearanceSheet()
+        }
+      }
+    }
+    addView(composeView, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+  }
+
+  private fun dismissOnce() {
+    if (!hasDismissed) {
+      hasDismissed = true
+      onDismissed()
+    }
+  }
+
+  @Composable
+  private fun AppearanceSheet() {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var mode by remember { mutableStateOf(initialMode) }
+    var style by remember { mutableStateOf(initialStyle) }
+    var showTranslation by remember { mutableStateOf(initialShowTranslation) }
+    var textSize by remember { mutableStateOf(initialTextSizeSp.toFloat()) }
+    var sort by remember { mutableStateOf(initialSort) }
+    var isWird by remember { mutableStateOf(initialIsWird) }
+
+    fun close() {
+      scope.launch {
+        try { sheetState.hide() } finally { dismissOnce() }
+      }
+    }
+
+    ModalBottomSheet(
+      onDismissRequest = ::dismissOnce,
+      sheetState = sheetState,
+      containerColor = MaterialTheme.colorScheme.surface,
+      contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(start = 20.dp, end = 20.dp, bottom = 22.dp)
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+          Text(
+            text = stringResource(R.string.collection_appearance_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+          )
+          IconButton(onClick = ::close) {
+            Icon(imageVector = QuranIcons.Close, contentDescription = null)
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Layout
+        Text(
+          text = stringResource(R.string.collection_appearance_layout),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          AppearanceOptionPill(
+            label = stringResource(R.string.collection_reading_mode_continuous),
+            selected = mode == CollectionReadingMode.CONTINUOUS,
+            onClick = {
+              mode = CollectionReadingMode.CONTINUOUS
+              onSelectMode(mode)
+            },
+            modifier = Modifier.weight(1f)
+          )
+          AppearanceOptionPill(
+            label = stringResource(R.string.collection_reading_mode_cards),
+            selected = mode == CollectionReadingMode.CARDS,
+            onClick = {
+              mode = CollectionReadingMode.CARDS
+              onSelectMode(mode)
+            },
+            modifier = Modifier.weight(1f)
+          )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Arabic Script
+        Text(
+          text = stringResource(R.string.collection_appearance_script),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          AppearanceOptionPill(
+            label = stringResource(R.string.collection_reading_mode_mushaf),
+            selected = style == CollectionArabicStyle.MUSHAF,
+            onClick = {
+              style = CollectionArabicStyle.MUSHAF
+              onSelectStyle(style)
+            },
+            modifier = Modifier.weight(1f)
+          )
+          AppearanceOptionPill(
+            label = stringResource(R.string.collection_reading_font_me_quran),
+            selected = style == CollectionArabicStyle.ME_QURAN,
+            onClick = {
+              style = CollectionArabicStyle.ME_QURAN
+              onSelectStyle(style)
+            },
+            modifier = Modifier.weight(1f)
+          )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Arabic Text Size Slider
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+          Text(
+            text = stringResource(R.string.collection_appearance_text_size),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+          )
+          Text(
+            text = "${textSize.toInt()}sp",
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+          )
+        }
+        androidx.compose.material3.Slider(
+          value = textSize,
+          onValueChange = {
+            textSize = it
+            onTextSizeChange(it.toInt())
+          },
+          valueRange = 18f..36f,
+          steps = 8,
+          modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Translation Switch
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable {
+              showTranslation = !showTranslation
+              onToggleTranslation(showTranslation)
+            }
+            .padding(vertical = 6.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.ayah_search_chip_translation),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+          )
+          androidx.compose.material3.Switch(
+            checked = showTranslation,
+            onCheckedChange = {
+              showTranslation = it
+              onToggleTranslation(it)
+            }
+          )
+        }
+
+        if (showSortSection) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Text(
+            text = stringResource(R.string.collection_appearance_order),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf(
+              CollectionEntrySort.MANUAL to R.string.collection_sort_manual_short,
+              CollectionEntrySort.LOCATION_ASC to R.string.collection_sort_location_asc_short,
+              CollectionEntrySort.LOCATION_DESC to R.string.collection_sort_location_desc_short
+            ).forEach { (option, labelRes) ->
+              AppearanceOptionPill(
+                label = stringResource(labelRes),
+                selected = sort == option,
+                onClick = {
+                  sort = option
+                  onSelectSort(option)
+                },
+                modifier = Modifier.weight(1f)
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Composable
+  private fun AppearanceOptionPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+  ) {
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+      else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+      border = BorderStroke(
+        width = if (selected) 1.5.dp else 1.dp,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+      ),
+      modifier = modifier
+        .clip(RoundedCornerShape(10.dp))
+        .clickable(onClick = onClick)
+    ) {
+      Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp)) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+          color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+    }
+  }
+
+  companion object {
+    fun show(
+      context: Context,
+      hostContainer: ViewGroup,
+      initialMode: CollectionReadingMode,
+      initialStyle: CollectionArabicStyle,
+      initialShowTranslation: Boolean,
+      initialTextSizeSp: Int,
+      initialSort: CollectionEntrySort,
+      showSortSection: Boolean,
+      initialIsWird: Boolean,
+      onSelectMode: (CollectionReadingMode) -> Unit,
+      onSelectStyle: (CollectionArabicStyle) -> Unit,
+      onToggleTranslation: (Boolean) -> Unit,
+      onTextSizeChange: (Int) -> Unit,
+      onSelectSort: (CollectionEntrySort) -> Unit,
+      onToggleWird: (Boolean) -> Unit,
+      onResetWirdToday: () -> Unit
+    ) {
+      lateinit var wrapper: CollectionAppearanceSheetWrapper
+      wrapper = CollectionAppearanceSheetWrapper(
+        context = context,
+        initialMode = initialMode,
+        initialStyle = initialStyle,
+        initialShowTranslation = initialShowTranslation,
+        initialTextSizeSp = initialTextSizeSp,
+        initialSort = initialSort,
+        showSortSection = showSortSection,
+        initialIsWird = initialIsWird,
+        onSelectMode = onSelectMode,
+        onSelectStyle = onSelectStyle,
+        onToggleTranslation = onToggleTranslation,
+        onTextSizeChange = onTextSizeChange,
+        onSelectSort = onSelectSort,
+        onToggleWird = onToggleWird,
+        onResetWirdToday = onResetWirdToday,
+        onDismissed = { hostContainer.removeView(wrapper) }
+      )
+      hostContainer.addView(
+        wrapper,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+      )
+    }
+  }
+}
+
+/**
+ * Clean Compose Material 3 sheet displaying extracted translation footnotes when tapped.
+ */
+class CollectionFootnoteSheetWrapper(
+  context: Context,
+  private val footnotes: List<String>,
+  private val onDismissed: () -> Unit
+) : FrameLayout(context) {
+
+  private var hasDismissed = false
+
+  init {
+    val composeView = ComposeView(context).apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+      setContent {
+        QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
+          val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+          ModalBottomSheet(
+            onDismissRequest = ::dismissOnce,
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 22.dp)
+            ) {
+              Text(
+                text = stringResource(R.string.collection_footnote_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+              )
+              Spacer(modifier = Modifier.height(12.dp))
+              footnotes.forEachIndexed { idx, note ->
+                Row(modifier = Modifier.padding(bottom = 10.dp)) {
+                  Text(
+                    text = "[${idx + 1}]",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.width(28.dp)
+                  )
+                  Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    addView(composeView, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+  }
+
+  private fun dismissOnce() {
+    if (!hasDismissed) {
+      hasDismissed = true
+      onDismissed()
+    }
+  }
+
+  companion object {
+    fun show(
+      context: Context,
+      hostContainer: ViewGroup,
+      footnotes: List<String>
+    ) {
+      if (footnotes.isEmpty()) return
+      lateinit var wrapper: CollectionFootnoteSheetWrapper
+      wrapper = CollectionFootnoteSheetWrapper(
+        context = context,
+        footnotes = footnotes,
         onDismissed = { hostContainer.removeView(wrapper) }
       )
       hostContainer.addView(

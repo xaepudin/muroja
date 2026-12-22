@@ -98,6 +98,9 @@ open class AyahTrackerItem internal constructor(val page: Int) {
     style: HafizRevealStyle
   ): Boolean = false
 
+  /** Ends any active long-press peek or continuous reveal on this page. */
+  open fun endHafizLongPress() {}
+
   /** Reveals the next ayah of the page (per page mode). */
   open fun revealNextHafizPageAyah(page: Int): Boolean = false
 
@@ -109,6 +112,9 @@ open class AyahTrackerItem internal constructor(val page: Int) {
 
   /** Returns current Hifz progress for this page if supported. */
   open fun getHafizProgress(): HafizPageProgress? = null
+
+  /** Returns the ayah currently being practiced or last revealed in Hifz mode. */
+  open fun getActiveHafizAyah(): SuraAyah? = null
 
   /** Subscribes to live Hifz reveal progress updates for this page. */
   open fun setOnHafizProgressChangedListener(listener: ((HafizPageProgress) -> Unit)?) = Unit

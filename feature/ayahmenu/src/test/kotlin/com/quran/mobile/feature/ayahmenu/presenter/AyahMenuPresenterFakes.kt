@@ -1,6 +1,7 @@
 package com.quran.mobile.feature.ayahmenu.presenter
 
 import android.app.Activity
+import android.content.Context
 import com.quran.data.core.ReadingBookmarkUpdater
 import com.quran.data.dao.BookmarksDao
 import com.quran.data.dao.HighlightsDao
@@ -15,6 +16,7 @@ import com.quran.data.model.collection.ReadingCollectionBookmarks
 import com.quran.data.model.highlight.Highlight
 import com.quran.data.model.highlight.HighlightColor
 import com.quran.data.source.QuranDataSource
+import com.quran.page.common.data.QuranNaming
 import com.quran.recitation.presenter.RecitationPresenter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -26,7 +28,6 @@ internal class FakeHighlightsDao : HighlightsDao {
   val highlights = MutableStateFlow<List<Highlight>>(emptyList())
 
   override fun highlightsFlow() = highlights
-  override fun highlightsFlow(currentAyah: SuraAyah) = unused()
 
   override suspend fun setHighlight(ayah: SuraAyah, color: HighlightColor) {
     highlights.update { list ->
@@ -81,6 +82,11 @@ internal class FakeBookmarksDao : BookmarksDao {
   override suspend fun removeBookmarks(bookmarks: List<Bookmark>) = unused()
   override suspend fun deleteAyahBookmark(suraAyah: SuraAyah) = unused()
   override suspend fun isSuraAyahBookmarked(suraAyah: SuraAyah) = unused()
+  override suspend fun setAyahBookmarkInCollection(
+    suraAyah: SuraAyah,
+    collectionId: String,
+    isMember: Boolean
+  ) = unused()
   override suspend fun replaceAyahBookmarkCollections(suraAyah: SuraAyah, collectionIds: Set<String>) = unused()
 }
 
@@ -95,6 +101,13 @@ internal class FakeReadingBookmarkUpdater : ReadingBookmarkUpdater {
   override fun clearReadingBookmark(slot: ReadingBookmarkType) {
     clears += slot
   }
+}
+
+internal object FakeQuranNaming : QuranNaming {
+  override fun getSuraName(context: Context, sura: Int, wantPrefix: Boolean) = unused()
+  override fun getSuraNameWithNumber(context: Context, sura: Int, wantPrefix: Boolean) = unused()
+  override fun getSuraAyahString(context: Context, sura: Int, ayah: Int) = "Sura $sura, ayah $ayah"
+  override fun getSuraPageString(context: Context, page: Int) = "Page $page"
 }
 
 internal class FakeRecitationPresenter : RecitationPresenter {

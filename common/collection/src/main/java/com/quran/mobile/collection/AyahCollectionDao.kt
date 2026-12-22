@@ -17,13 +17,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Local persistence for user-created ayah collections (unifying named lists, tags, and colored
- * mushaf highlights).
- *
- * Entries are ordered by their [AyahCollectionEntry.position]. New entries are appended at the
- * end; drag-and-drop reordering rewrites the positions for the whole collection.
+ * Local persistence for user-created ayah collections (unifying named lists, tags, Daily Wird
+ * checklists, and colored mushaf highlights).
  */
 @SingleIn(AppScope::class)
 class AyahCollectionDao @Inject constructor(
@@ -62,6 +62,37 @@ class AyahCollectionDao @Inject constructor(
       .mapToList(Dispatchers.IO)
       .map { rows -> rows.mapNotNull { it.toHighlightedModel() } }
       .distinctUntilChanged()
+  }
+
+  /** Emits a map of `entryId -> completedCount` for [collectionId] on [dayKey] (`YYYY-MM-DD`). */
+  fun wirdProgressFlow(
+    collectionId: Long,
+    dayKey: String = todayDayKey()
+  ): Flow<Map<Long, Int>> {
+    return queries.wirdChecksForCollectionAndDay(collectionId, dayKey)
+      .asFlow()
+      .mapToList(Dispatchers.IO)
+      .map { rows -> rows.associate { it.entry_id to it.completed_count.toInt() } }
+      .distinctUntilChanged()
+  }
+
+  suspend fun setWirdCount(
+    entryId: Long,
+    completedCount: Int,
+    dayKey: String = todayDayKey()
+  ) = withContext(Dispatchers.IO) {
+    queries.upsertWirdCheck(
+      entry_id = entryId,
+      day_key = dayKey,
+      completed_count = completedCount.coerceAtLeast(0).toLong()
+    )
+  }
+
+  suspend fun resetWirdForCollection(
+    collectionId: Long,
+    dayKey: String = todayDayKey()
+  ) = withContext(Dispatchers.IO) {
+    queries.deleteWirdChecksForCollectionAndDay(day_key = dayKey, collection_id = collectionId)
   }
 
   /** Emits the set of collection IDs that already contain at least one entry covering [ayah]. */
@@ -105,7 +136,9 @@ class AyahCollectionDao @Inject constructor(
     name: String,
     note: String = "",
     color: HighlightColor? = null,
-    showOnPage: Boolean = color != null
+    showOnPage: Boolean = color != null,
+    pinned: Boolean = false,
+    isWird: Boolean = false
   ): Long = withContext(Dispatchers.IO) {
     val now = System.currentTimeMillis()
     val effectiveShowOnPage = if (color != null && showOnPage) 1L else 0L
@@ -115,6 +148,8 @@ class AyahCollectionDao @Inject constructor(
         note = note,
         color = color?.name.orEmpty(),
         show_on_page = effectiveShowOnPage,
+        pinned = if (pinned) 1L else 0L,
+        is_wird = if (isWird) 1L else 0L,
         created_at = now,
         updated_at = now
       )
@@ -131,14 +166,39 @@ class AyahCollectionDao @Inject constructor(
     name: String,
     note: String,
     color: HighlightColor? = null,
-    showOnPage: Boolean = color != null
+    showOnPage: Boolean = color != null,
+    pinned: Boolean? = null,
+    isWird: Boolean? = null
   ) = withContext(Dispatchers.IO) {
     val effectiveShowOnPage = if (color != null && showOnPage) 1L else 0L
-    queries.updateCollection(
-      name = name,
-      note = note,
-      color = color?.name.orEmpty(),
-      show_on_page = effectiveShowOnPage,
+    queries.transaction {
+      val existing = queries.collectionById(collectionId).executeAsOneOrNull()
+      val finalPinned = pinned ?: (existing?.pinned != 0L)
+      val finalWird = isWird ?: (existing?.is_wird != 0L)
+      queries.updateCollection(
+        name = name,
+        note = note,
+        color = color?.name.orEmpty(),
+        show_on_page = effectiveShowOnPage,
+        pinned = if (finalPinned) 1L else 0L,
+        is_wird = if (finalWird) 1L else 0L,
+        updated_at = System.currentTimeMillis(),
+        _id = collectionId
+      )
+    }
+  }
+
+  suspend fun setPinned(collectionId: Long, pinned: Boolean) = withContext(Dispatchers.IO) {
+    queries.setCollectionPinned(
+      pinned = if (pinned) 1L else 0L,
+      updated_at = System.currentTimeMillis(),
+      _id = collectionId
+    )
+  }
+
+  suspend fun setWirdMode(collectionId: Long, isWird: Boolean) = withContext(Dispatchers.IO) {
+    queries.setCollectionWird(
+      is_wird = if (isWird) 1L else 0L,
       updated_at = System.currentTimeMillis(),
       _id = collectionId
     )
@@ -156,7 +216,8 @@ class AyahCollectionDao @Inject constructor(
     name: String,
     start: SuraAyah,
     end: SuraAyah,
-    note: String = ""
+    note: String = "",
+    targetCount: Int = 1
   ): Long = withContext(Dispatchers.IO) {
     val now = System.currentTimeMillis()
     queries.transactionWithResult {
@@ -170,6 +231,7 @@ class AyahCollectionDao @Inject constructor(
         end_sura = end.sura.toLong(),
         end_ayah = end.ayah.toLong(),
         position = position,
+        target_count = targetCount.coerceAtLeast(1).toLong(),
         created_at = now
       )
       queries.lastInsertRowId().executeAsOne()
@@ -186,7 +248,8 @@ class AyahCollectionDao @Inject constructor(
     start: SuraAyah,
     end: SuraAyah,
     position: Int,
-    note: String = ""
+    note: String = "",
+    targetCount: Int = 1
   ): Long = withContext(Dispatchers.IO) {
     val now = System.currentTimeMillis()
     val targetPos = position.coerceAtLeast(0).toLong()
@@ -201,6 +264,7 @@ class AyahCollectionDao @Inject constructor(
         end_sura = end.sura.toLong(),
         end_ayah = end.ayah.toLong(),
         position = targetPos,
+        target_count = targetCount.coerceAtLeast(1).toLong(),
         created_at = now
       )
       queries.lastInsertRowId().executeAsOne()
@@ -211,17 +275,27 @@ class AyahCollectionDao @Inject constructor(
     queries.renameEntry(name = name, _id = entryId)
   }
 
-  suspend fun updateEntryDetails(entryId: Long, name: String, note: String) =
-    withContext(Dispatchers.IO) {
-      queries.updateEntryDetails(name = name, note = note, _id = entryId)
-    }
+  suspend fun updateEntryDetails(
+    entryId: Long,
+    name: String,
+    note: String,
+    targetCount: Int = 1
+  ) = withContext(Dispatchers.IO) {
+    queries.updateEntryDetails(
+      name = name,
+      note = note,
+      target_count = targetCount.coerceAtLeast(1).toLong(),
+      _id = entryId
+    )
+  }
 
   suspend fun updateEntryRange(
     entryId: Long,
     name: String,
     start: SuraAyah,
     end: SuraAyah,
-    note: String = ""
+    note: String = "",
+    targetCount: Int = 1
   ) = withContext(Dispatchers.IO) {
     queries.updateEntryRange(
       name = name,
@@ -230,6 +304,7 @@ class AyahCollectionDao @Inject constructor(
       start_ayah = start.ayah.toLong(),
       end_sura = end.sura.toLong(),
       end_ayah = end.ayah.toLong(),
+      target_count = targetCount.coerceAtLeast(1).toLong(),
       _id = entryId
     )
   }
@@ -269,6 +344,8 @@ class AyahCollectionDao @Inject constructor(
             note = existingTarget.note,
             color = color.name,
             show_on_page = 1L,
+            pinned = existingTarget.pinned,
+            is_wird = existingTarget.is_wird,
             updated_at = now,
             _id = existingTarget._id
           )
@@ -280,6 +357,8 @@ class AyahCollectionDao @Inject constructor(
           note = "",
           color = color.name,
           show_on_page = 1L,
+          pinned = 0L,
+          is_wird = 0L,
           created_at = now,
           updated_at = now
         )
@@ -319,6 +398,7 @@ class AyahCollectionDao @Inject constructor(
           start_ayah = lastEntry.startAyah.toLong(),
           end_sura = ayah.sura.toLong(),
           end_ayah = ayah.ayah.toLong(),
+          target_count = lastEntry.targetCount.toLong(),
           _id = lastEntry.id
         )
       } else {
@@ -332,6 +412,7 @@ class AyahCollectionDao @Inject constructor(
           end_sura = ayah.sura.toLong(),
           end_ayah = ayah.ayah.toLong(),
           position = position,
+          target_count = 1L,
           created_at = now
         )
       }
@@ -386,6 +467,7 @@ class AyahCollectionDao @Inject constructor(
               start_ayah = nextStart.ayah.toLong(),
               end_sura = entry.endSura.toLong(),
               end_ayah = entry.endAyah.toLong(),
+              target_count = entry.targetCount.toLong(),
               _id = entry.id
             )
           }
@@ -404,6 +486,7 @@ class AyahCollectionDao @Inject constructor(
               start_ayah = entry.startAyah.toLong(),
               end_sura = prevEnd.sura.toLong(),
               end_ayah = prevEnd.ayah.toLong(),
+              target_count = entry.targetCount.toLong(),
               _id = entry.id
             )
           }
@@ -421,6 +504,7 @@ class AyahCollectionDao @Inject constructor(
               start_ayah = entry.startAyah.toLong(),
               end_sura = prevEnd.sura.toLong(),
               end_ayah = prevEnd.ayah.toLong(),
+              target_count = entry.targetCount.toLong(),
               _id = entry.id
             )
           } else {
@@ -438,6 +522,7 @@ class AyahCollectionDao @Inject constructor(
               end_sura = entry.endSura.toLong(),
               end_ayah = entry.endAyah.toLong(),
               position = nextPos,
+              target_count = 1L,
               created_at = now
             )
           }
@@ -468,7 +553,9 @@ class AyahCollectionDao @Inject constructor(
     entryCount = entry_count.toInt(),
     note = note,
     color = parseColor(color),
-    showOnPage = show_on_page != 0L
+    showOnPage = show_on_page != 0L,
+    pinned = pinned != 0L,
+    isWird = is_wird != 0L
   )
 
   private fun CollectionById.toModel() = AyahCollection(
@@ -477,7 +564,9 @@ class AyahCollectionDao @Inject constructor(
     entryCount = entry_count.toInt(),
     note = note,
     color = parseColor(color),
-    showOnPage = show_on_page != 0L
+    showOnPage = show_on_page != 0L,
+    pinned = pinned != 0L,
+    isWird = is_wird != 0L
   )
 
   private fun CollectionByColor.toModel() = AyahCollection(
@@ -486,7 +575,9 @@ class AyahCollectionDao @Inject constructor(
     entryCount = entry_count.toInt(),
     note = note,
     color = parseColor(color),
-    showOnPage = show_on_page != 0L
+    showOnPage = show_on_page != 0L,
+    pinned = pinned != 0L,
+    isWird = is_wird != 0L
   )
 
   private fun EntriesForCollection.toModel() = AyahCollectionEntry(
@@ -498,7 +589,8 @@ class AyahCollectionDao @Inject constructor(
     endSura = end_sura.toInt(),
     endAyah = end_ayah.toInt(),
     position = position.toInt(),
-    note = note
+    note = note,
+    targetCount = target_count.toInt().coerceAtLeast(1)
   )
 
   private fun HighlightedEntries.toHighlightedModel(): HighlightedCollectionEntry? {
@@ -513,10 +605,17 @@ class AyahCollectionDao @Inject constructor(
         endSura = end_sura.toInt(),
         endAyah = end_ayah.toInt(),
         position = position.toInt(),
-        note = note
+        note = note,
+        targetCount = target_count.toInt().coerceAtLeast(1)
       ),
       color = parsedColor,
       createdAtMillis = created_at
     )
+  }
+
+  companion object {
+    fun todayDayKey(nowMillis: Long = System.currentTimeMillis()): String {
+      return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))
+    }
   }
 }

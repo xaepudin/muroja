@@ -17,6 +17,8 @@ import com.quran.labs.androidquran.model.bookmark.LegacyBookmarksMigrator
 import com.quran.labs.androidquran.ui.PagerActivity
 import com.quran.labs.androidquran.ui.helpers.QuranRow
 import com.quran.labs.androidquran.ui.helpers.QuranRowFactory
+import com.quran.labs.androidquran.ui.message
+import com.quran.labs.androidquran.ui.titleRes
 import com.quran.mobile.collection.AyahCollectionDao
 import com.quran.mobile.collection.model.AyahCollection
 import dev.zacsweers.metro.Inject
@@ -29,7 +31,7 @@ import kotlinx.coroutines.runBlocking
  */
 class BookmarksWidgetListProvider(private val context: Context) : RemoteViewsFactory {
 
-  private class Data(val items: List<WidgetItem>, val pending: Boolean)
+  private class Data(val items: List<WidgetItem>, val failure: LegacyBookmarksMigrator.Failure?)
   private var data: Data? = null
 
   @Inject
@@ -48,21 +50,20 @@ class BookmarksWidgetListProvider(private val context: Context) : RemoteViewsFac
     (context.applicationContext as QuranApplication).applicationComponent.inject(this)
   }
 
-  // A new factory can be queried without onDataSetChanged. Defer the first load until
-  // a collection callback, away from service creation on the main thread.
+  // loaded lazily, since the factory is created on the main thread
   @Synchronized
   private fun load(refresh: Boolean = false): Data {
     if (!refresh) data?.let { return it }
     return runBlocking(Dispatchers.IO) {
       val appContext = context.applicationContext
-      val pending = !legacyBookmarksMigrator.migrateIfNeeded()
+      legacyBookmarksMigrator.migrateIfNeeded()
       val collections = collectionDao.collections().filter { it.entryCount > 0 }
       val bookmarksList = bookmarksDao.bookmarks(BookmarkSortOrder.SORT_LOCATION)
       val factory = quranRowFactoryProvider()
       val items = ArrayList<WidgetItem>(collections.size + bookmarksList.size)
       collections.forEach { items.add(WidgetItem.CollectionItem(it)) }
       bookmarksList.forEach { items.add(WidgetItem.BookmarkItem(factory.fromBookmark(appContext, it))) }
-      Data(items, pending)
+      Data(items, legacyBookmarksMigrator.failure.value)
     }.also { data = it }
   }
 
@@ -73,7 +74,7 @@ class BookmarksWidgetListProvider(private val context: Context) : RemoteViewsFac
     load(refresh = true)
   }
 
-  override fun getCount() = load().run { items.size + if (pending) 1 else 0 }
+  override fun getCount() = load().run { items.size + if (failure != null) 1 else 0 }
 
   override fun getItemId(position: Int) = position.toLong()
 
@@ -81,12 +82,17 @@ class BookmarksWidgetListProvider(private val context: Context) : RemoteViewsFac
 
   override fun getViewAt(position: Int): RemoteViews {
     val snapshot = load()
-    val item = snapshot.items.getOrNull(if (snapshot.pending) position - 1 else position)
+    val failure = snapshot.failure
+    val item = snapshot.items.getOrNull(if (failure != null) position - 1 else position)
     if (item == null) {
-      // A host can still request an old position just after recovery removed the reminder.
+      // the host can ask for a stale position once the note goes away
       return RemoteViews(context.packageName, R.layout.bookmark_migration_pending).apply {
-        setTextColor(R.id.migration_pending, Color.WHITE)
-        if (!snapshot.pending || position != 0) setViewVisibility(R.id.migration_pending, View.GONE)
+        if (failure == null || position != 0) {
+          setViewVisibility(R.id.migration_pending, View.GONE)
+        } else {
+          setTextViewText(R.id.migration_pending_title, context.getString(failure.titleRes))
+          setTextViewText(R.id.migration_pending_message, failure.message(context.resources))
+        }
       }
     }
     val remoteView = RemoteViews(context.packageName, R.layout.bookmarks_widget_list_row)

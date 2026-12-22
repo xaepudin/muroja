@@ -2,7 +2,9 @@ package com.quran.labs.androidquran.ui.helpers
 
 import android.content.Context
 import android.graphics.PorterDuff
+import android.graphics.Typeface
 import android.util.SparseBooleanArray
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +19,7 @@ import com.quran.data.model.bookmark.Tag
 import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.common.ui.core.CollectionNames
 import com.quran.labs.androidquran.ui.QuranActivity
+import com.quran.labs.androidquran.ui.util.TypefaceManager
 import com.quran.labs.androidquran.util.QuranUtils
 import com.quran.labs.androidquran.view.JuzView
 import com.quran.labs.androidquran.view.TagsViewGroup
@@ -34,6 +37,8 @@ class QuranListAdapter(
   private val inflater = LayoutInflater.from(context)
   private val checkedState = SparseBooleanArray()
   private val locale = QuranUtils.getCurrentLocale()
+  private val meQuranTypeface by lazy { TypefaceManager.getMeQuranTypeface(context) }
+  private val defaultTitleTypeface: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
   private val emptyColorAlpha =
     ResourcesCompat.getFloat(context.resources, R.dimen.empty_highlight_alpha)
   private var tagMap: Map<String, Tag> = emptyMap()
@@ -204,6 +209,9 @@ class QuranListAdapter(
 
       when {
         item.juzType != null -> {
+          title.typeface = meQuranTypeface
+          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+          title.includeFontPadding = true
           image.setImageDrawable(
             JuzView(context, item.juzType, item.juzOverlayText)
           )
@@ -211,10 +219,14 @@ class QuranListAdapter(
           number.visibility = View.GONE
         }
         item.imageResource == null -> {
+          title.typeface = defaultTitleTypeface
+          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
           number.visibility = View.VISIBLE
           image.visibility = View.GONE
         }
         else -> {
+          title.typeface = defaultTitleTypeface
+          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
           image.setImageResource(item.imageResource)
           if (item.imageFilterColorResource == null) {
             image.colorFilter = null

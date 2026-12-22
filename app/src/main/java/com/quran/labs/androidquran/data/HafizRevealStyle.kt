@@ -12,7 +12,10 @@ enum class HafizRevealStyle(val key: String) {
   WORD_BY_WORD_CONTINUOUS("continuous"),
 
   /** Temporarily reveal while held and automatically re-cover when the finger lifts. */
-  PEEK("peek");
+  PEEK("peek"),
+
+  /** Disabled gesture (used for strict Exam mode or when user turns long press off in Custom). */
+  NONE("none");
 
   companion object {
     @JvmStatic

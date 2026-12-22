@@ -5,12 +5,12 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginStart="16dp"
-    android:layout_marginTop="4dp"
+    android:layout_marginTop="2.5dp"
     android:layout_marginEnd="16dp"
-    android:layout_marginBottom="4dp"
-    android:minHeight="66dp"
-    android:paddingStart="14dp"
-    android:paddingEnd="14dp"
+    android:layout_marginBottom="2.5dp"
+    android:minHeight="52dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
     android:gravity="center_vertical"
     android:background="@drawable/modern_card_row_background"
     android:orientation="horizontal"
@@ -18,23 +18,23 @@
 
   <TextView
       android:id="@+id/suraNumber"
-      android:layout_width="36dp"
-      android:layout_height="36dp"
-      android:layout_marginEnd="12dp"
+      android:layout_width="30dp"
+      android:layout_height="30dp"
+      android:layout_marginEnd="10dp"
       android:background="@drawable/collection_badge_background"
       android:gravity="center"
       android:layout_gravity="center_vertical"
       android:textColor="?attr/quranAccent"
-      android:textSize="13.5sp"
+      android:textSize="12sp"
       android:textStyle="bold"
       tools:text="23"
       />
 
   <ImageView
       android:id="@+id/rowIcon"
-      android:layout_width="36dp"
-      android:layout_height="36dp"
-      android:layout_marginEnd="12dp"
+      android:layout_width="30dp"
+      android:layout_height="30dp"
+      android:layout_marginEnd="10dp"
       android:layout_gravity="center_vertical"
       android:scaleType="centerInside"
       android:visibility="gone"
@@ -46,22 +46,22 @@
       android:layout_height="wrap_content"
       android:layout_weight="1"
       android:layout_gravity="center_vertical"
-      android:layout_marginTop="10dp"
-      android:layout_marginBottom="10dp"
-      android:layout_marginEnd="10dp"
+      android:layout_marginTop="7dp"
+      android:layout_marginBottom="7dp"
+      android:layout_marginEnd="8dp"
       android:orientation="vertical"
       >
     <TextView
         android:id="@+id/title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="2dp"
+        android:layout_marginBottom="1dp"
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:gravity="start"
         android:maxLines="1"
         android:textColor="@color/text_primary"
-        android:textSize="15.5sp"
+        android:textSize="14sp"
         tools:text="Al-Baqara"
         />
 
@@ -73,7 +73,7 @@
         android:gravity="start"
         android:maxLines="1"
         android:textColor="@color/sura_details_color"
-        android:textSize="12.5sp"
+        android:textSize="11.5sp"
         tools:text="Makki - 286 Verses" />
 
     <com.quran.labs.androidquran.view.TagsViewGroup
@@ -81,7 +81,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="start"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="3dp"
         />
   </LinearLayout>
 
@@ -89,17 +89,17 @@
       android:id="@+id/pageNumber"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:minWidth="32dp"
+      android:minWidth="28dp"
       android:layout_gravity="center_vertical"
       android:background="@drawable/chip_unselected_background"
       android:fontFamily="sans-serif-medium"
       android:gravity="center"
-      android:paddingStart="8dp"
-      android:paddingTop="3dp"
-      android:paddingEnd="8dp"
-      android:paddingBottom="3dp"
+      android:paddingStart="7dp"
+      android:paddingTop="2dp"
+      android:paddingEnd="7dp"
+      android:paddingBottom="2dp"
       android:textColor="@color/sura_details_color"
-      android:textSize="12sp"
+      android:textSize="11.5sp"
       tools:text="1"
       />
 </LinearLayout>
