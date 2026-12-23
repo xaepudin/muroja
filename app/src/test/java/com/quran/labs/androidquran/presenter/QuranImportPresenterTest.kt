@@ -10,6 +10,7 @@ import com.quran.labs.androidquran.fakes.FakeContentResolverOps
 import com.quran.labs.androidquran.fakes.FakePageProvider
 import com.quran.labs.androidquran.fakes.FakeReadingBookmarksDao
 import com.quran.labs.androidquran.fakes.FakeRecentPagesDao
+import com.quran.labs.androidquran.khatam.KhatamPlanRepository
 import com.quran.labs.androidquran.model.bookmark.BookmarkImportExportModel
 import com.quran.labs.androidquran.model.bookmark.BookmarkJsonModel
 import com.quran.labs.awaitTerminalEvent
@@ -78,7 +79,8 @@ class QuranImportPresenterTest {
       AyahCollectionDao(collectionsDb),
       HifzProgressDao(collectionsDb),
       HifzEntryDao(collectionsDb),
-      AyahNoteDao(collectionsDb)
+      AyahNoteDao(collectionsDb),
+      KhatamPlanRepository(context)
     )
   }
 

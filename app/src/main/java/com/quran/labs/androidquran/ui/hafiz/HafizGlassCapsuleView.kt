@@ -18,9 +18,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,7 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -71,8 +69,12 @@ data class HafizCapsuleUiState(
   val revealedAyahs: Int = 0,
   val totalAyahs: Int = 0,
   val revealedWords: Int = 0,
+  val pageAllRevealed: Boolean = false,
+  val pageCanUndo: Boolean = false,
   val firstWordsCount: Int = 0,
   val flaggedCountOnPage: Int = 0,
+  val showFlagButton: Boolean = true,
+  val hasNextTargetPage: Boolean = false,
   val collapsed: Boolean = false,
   val isNightPaper: Boolean = false,
   val isSepiaPaper: Boolean = false,
@@ -80,10 +82,10 @@ data class HafizCapsuleUiState(
   val queuePositionLabel: String? = null
 ) {
   val allRevealed: Boolean
-    get() = totalAyahs > 0 && revealedAyahs >= totalAyahs
+    get() = pageAllRevealed || (totalAyahs > 0 && revealedAyahs >= totalAyahs)
 
   val canUndo: Boolean
-    get() = revealedAyahs > 0 || revealedWords > 0
+    get() = pageCanUndo || revealedWords > 0
 
   val progressFraction: Float
     get() = if (totalAyahs <= 0) 0f else (revealedAyahs.toFloat() / totalAyahs.toFloat()).coerceIn(0f, 1f)
@@ -109,8 +111,8 @@ internal fun modeLabelRes(mode: HafizPracticeMode): Int = when (mode) {
  * - Collapsed pebble: Circular progress ring (tap to expand) + interactive Mode picker chip
  *   (`● Muraja'ah ▾` -> switches mode directly in 1 tap!).
  * - Expanded capsule: Progress ring (tap to collapse), mode-colored Hero (`Undo` + `Next`),
- *   explicit `Hint` button (`Hint Off` / `Hint 1..3`), 1-tap `Flag` (long-press opens review),
- *   `Options`, and 1-tap `Exit Hifz`.
+ *   `Eye` first-word hint toggle (eye-off when off, open eye when on), 1-tap `Flag`
+ *   (long-press opens review), `Options`, and 1-tap `Exit Hifz`.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -121,6 +123,7 @@ fun HafizGlassCapsuleBar(
   onStepForward: () -> Unit,
   onStepLongPress: () -> Unit,
   onUndo: () -> Unit,
+  onUndoLongPress: () -> Unit,
   onCycleFirstWords: () -> Unit,
   onFlagActiveAyah: () -> Unit,
   onOpenReviewSheet: () -> Unit,
@@ -135,14 +138,14 @@ fun HafizGlassCapsuleBar(
   val roseAccent = if (isDark) Color(0xFFE66770) else Color(0xFFC7414B)
 
   val capsuleBg = when {
-    isDark -> Color(0xEB181F1C)
-    isSepia -> Color(0xECF5EAD4)
-    else -> Color(0xEDFCF9F2)
+    isDark -> Color(0xFF181F1C)
+    isSepia -> Color(0xFFF5EAD4)
+    else -> Color(0xFFFCF9F2)
   }
   val capsuleBorder = when {
-    isDark -> Color(0x40D2AE66)
-    isSepia -> Color(0x478C632B)
-    else -> Color(0x3B826C42)
+    isDark -> Color(0xFF3E4A43)
+    isSepia -> Color(0xFFD5BE96)
+    else -> Color(0xFFDCD3C0)
   }
   val btnBg = when {
     isDark -> Color(0x16FFFFFF)
@@ -167,6 +170,7 @@ fun HafizGlassCapsuleBar(
   )
 
   val stepLabel = when {
+    state.allRevealed && state.hasNextTargetPage -> stringResource(R.string.hafiz_step_next_page)
     state.allRevealed -> stringResource(R.string.hafiz_step_restart)
     state.practiceMode == HafizPracticeMode.EXAM -> stringResource(R.string.hafiz_step_check_ayah)
     state.shortPressStyle == HafizRevealStyle.WORD_BY_WORD -> stringResource(R.string.hafiz_step_next_word)
@@ -245,18 +249,12 @@ fun HafizGlassCapsuleBar(
       border = BorderStroke(1.dp, capsuleBorder),
       shadowElevation = 0.dp
     ) {
-      Box(modifier = Modifier.width(IntrinsicSize.Max)) {
-        Row(
-        modifier = Modifier.padding(
-          start = 6.dp,
-          end = if (state.collapsed) 8.dp else 6.dp,
-          top = 5.dp,
-          bottom = 6.dp
-        ),
+      Row(
+        modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
       ) {
-        // Left: Progress Ring (toggles collapse/expand)
+        // Left: Single Circular Progress Ring
         Box(
           modifier = Modifier
             .size(36.dp)
@@ -298,18 +296,24 @@ fun HafizGlassCapsuleBar(
           } else {
             "—"
           }
+          val ringFontSize = when {
+            ringText.length >= 7 -> 7.sp
+            ringText.length >= 5 -> 8.sp
+            else -> 9.5.sp
+          }
           Text(
             text = ringText,
             color = inkColor,
-            fontSize = 9.5.sp,
+            fontSize = ringFontSize,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1
           )
         }
 
-        // Smooth single-surface transition between collapsed pebble and expanded capsule
+        // Smooth single-surface transition between collapsed mode picker and expanded controls
         AnimatedContent(
           targetState = state.collapsed,
+          contentAlignment = Alignment.CenterEnd,
           transitionSpec = {
             (fadeIn(animationSpec = tween(durationMillis = 150, delayMillis = 45)) togetherWith
               fadeOut(animationSpec = tween(durationMillis = 80)))
@@ -324,7 +328,7 @@ fun HafizGlassCapsuleBar(
           if (isCollapsed) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(2.dp)
+              horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
               Box {
                 Row(
@@ -405,18 +409,25 @@ fun HafizGlassCapsuleBar(
                 }
               }
 
+              // Primary step action kept prominent even when collapsed
+              val isRestartAction = state.allRevealed && !state.hasNextTargetPage
               Box(
                 modifier = Modifier
-                  .size(28.dp)
+                  .size(32.dp)
                   .clip(CircleShape)
-                  .clickable(role = Role.Button, onClick = onToggleCollapse),
+                  .background(modeAccent)
+                  .combinedClickable(
+                    role = Role.Button,
+                    onClick = onStepForward,
+                    onLongClick = onStepLongPress
+                  )
+                  .semantics { contentDescription = stepLabel },
                 contentAlignment = Alignment.Center
               ) {
-                Icon(
-                  imageVector = QuranIcons.ChevronRight,
-                  contentDescription = collapseDesc,
-                  tint = mutedInk,
-                  modifier = Modifier.size(16.dp)
+                StepActionGlyph(
+                  tint = Color.White,
+                  isRestart = isRestartAction,
+                  modifier = Modifier.size(15.dp)
                 )
               }
             }
@@ -425,7 +436,7 @@ fun HafizGlassCapsuleBar(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-              // Center Hero Group: Undo + Step Reveal
+              // Center Hero Group: Undo (long-press hides all) + Step Reveal
               Row(
                 modifier = Modifier
                   .clip(RoundedCornerShape(999.dp))
@@ -434,13 +445,19 @@ fun HafizGlassCapsuleBar(
                 verticalAlignment = Alignment.CenterVertically
               ) {
                 val undoDesc = stringResource(R.string.hafiz_step_undo)
+                val undoActive = state.canUndo || state.firstWordsCount > 0
                 Box(
                   modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (state.canUndo) 0.16f else 0.06f))
-                    .alpha(if (state.canUndo) 1f else 0.4f)
-                    .clickable(enabled = state.canUndo, role = Role.Button, onClick = onUndo)
+                    .background(Color.White.copy(alpha = if (undoActive) 0.16f else 0.06f))
+                    .alpha(if (undoActive) 1f else 0.4f)
+                    .combinedClickable(
+                      enabled = undoActive,
+                      role = Role.Button,
+                      onClick = onUndo,
+                      onLongClick = onUndoLongPress
+                    )
                     .semantics { contentDescription = undoDesc },
                   contentAlignment = Alignment.Center
                 ) {
@@ -468,7 +485,7 @@ fun HafizGlassCapsuleBar(
                     maxLines = 1
                   )
                   Text(
-                    text = if (state.allRevealed) "↻" else "→",
+                    text = if (state.allRevealed && !state.hasNextTargetPage) "↻" else "→",
                     color = Color.White,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold
@@ -476,7 +493,7 @@ fun HafizGlassCapsuleBar(
                 }
               }
 
-              // Explicit "Hint" button (Hint Off / Hint 1 / Hint 2 / Hint 3)
+              // First-word hint toggle: eye-off when off, open eye when on
               val allowHints = state.practiceMode.allowFirstWords
               val hintActive = allowHints && state.firstWordsCount > 0
               val hintBg = if (hintActive) {
@@ -490,67 +507,67 @@ fun HafizGlassCapsuleBar(
                 hintActive -> modeAccent
                 else -> inkColor
               }
-              val hintText = if (!allowHints || state.firstWordsCount <= 0) {
-                stringResource(R.string.hafiz_hint_off)
+              val hintDesc = if (hintActive) {
+                stringResource(R.string.hafiz_hint_first_word)
               } else {
-                stringResource(R.string.hafiz_hint_count, state.firstWordsCount)
+                stringResource(R.string.hafiz_hint_off)
               }
               Box(
                 modifier = Modifier
-                  .height(32.dp)
-                  .clip(RoundedCornerShape(999.dp))
+                  .size(32.dp)
+                  .clip(CircleShape)
                   .background(hintBg)
-                  .border(1.dp, hintBorder, RoundedCornerShape(999.dp))
+                  .border(1.dp, hintBorder, CircleShape)
                   .alpha(if (allowHints) 1f else 0.42f)
                   .clickable(role = Role.Button, onClick = onCycleFirstWords)
-                  .padding(horizontal = 9.dp),
+                  .semantics { contentDescription = hintDesc },
                 contentAlignment = Alignment.Center
               ) {
-                Text(
-                  text = hintText,
-                  color = hintTint,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1
+                EyeGlyph(
+                  tint = hintTint,
+                  slashed = !hintActive,
+                  modifier = Modifier.size(15.dp)
                 )
               }
 
-              // 1-tap Flag Mistake (long-press opens full review sheet)
-              val hasFlags = state.flaggedCountOnPage > 0
-              val flagDesc = stringResource(R.string.hafiz_flag_ayah_action)
-              Row(
-                modifier = Modifier
-                  .height(32.dp)
-                  .clip(RoundedCornerShape(999.dp))
-                  .background(if (hasFlags) amberAccent.copy(alpha = 0.18f) else btnBg)
-                  .border(
-                    width = 1.dp,
-                    color = if (hasFlags) amberAccent.copy(alpha = 0.48f) else Color.Transparent,
-                    shape = RoundedCornerShape(999.dp)
+              // Optional 1-tap Flag Mistake (long-press opens full review sheet)
+              if (state.showFlagButton) {
+                val hasFlags = state.flaggedCountOnPage > 0
+                val flagDesc = stringResource(R.string.hafiz_flag_ayah_action)
+                Row(
+                  modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (hasFlags) amberAccent.copy(alpha = 0.18f) else btnBg)
+                    .border(
+                      width = 1.dp,
+                      color = if (hasFlags) amberAccent.copy(alpha = 0.48f) else Color.Transparent,
+                      shape = RoundedCornerShape(999.dp)
+                    )
+                    .combinedClickable(
+                      role = Role.Button,
+                      onClick = onFlagActiveAyah,
+                      onLongClick = onOpenReviewSheet
+                    )
+                    .padding(horizontal = if (hasFlags) 8.dp else 9.dp)
+                    .semantics { contentDescription = flagDesc },
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                  FlagGlyph(
+                    tint = if (hasFlags) amberAccent else inkColor,
+                    filled = hasFlags,
+                    modifier = Modifier.size(13.dp)
                   )
-                  .combinedClickable(
-                    role = Role.Button,
-                    onClick = onFlagActiveAyah,
-                    onLongClick = onOpenReviewSheet
-                  )
-                  .padding(horizontal = if (hasFlags) 8.dp else 9.dp)
-                  .semantics { contentDescription = flagDesc },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-              ) {
-                FlagGlyph(
-                  tint = if (hasFlags) amberAccent else inkColor,
-                  filled = hasFlags,
-                  modifier = Modifier.size(13.dp)
-                )
-                if (hasFlags) {
-                  Text(
-                    text = state.flaggedCountOnPage.toString(),
-                    color = amberAccent,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1
-                  )
+                  if (hasFlags) {
+                    Text(
+                      text = state.flaggedCountOnPage.toString(),
+                      color = amberAccent,
+                      fontSize = 10.5.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      maxLines = 1
+                    )
+                  }
                 }
               }
 
@@ -578,51 +595,109 @@ fun HafizGlassCapsuleBar(
                   modifier = Modifier.size(17.dp)
                 )
               }
-
-              // 1-tap Exit Hifz mode button
-              Box(
-                modifier = Modifier
-                  .size(32.dp)
-                  .clip(CircleShape)
-                  .background(roseAccent.copy(alpha = 0.14f))
-                  .clickable(role = Role.Button, onClick = onExitHifz),
-                contentAlignment = Alignment.Center
-              ) {
-                Icon(
-                  imageVector = QuranIcons.Close,
-                  contentDescription = stringResource(R.string.hafiz_exit_mode),
-                  tint = roseAccent,
-                  modifier = Modifier.size(16.dp)
-                )
-              }
             }
           }
         }
-      }
 
-        // Integrated bottom hairline progress bar (fits intrinsic width of capsule!)
-        Canvas(
+        // Always visible on the right: Exit Hifz, then Collapse/Expand button
+        Box(
           modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .height(2.5.dp)
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(roseAccent.copy(alpha = 0.14f))
+            .clickable(role = Role.Button, onClick = onExitHifz),
+          contentAlignment = Alignment.Center
         ) {
-          val r = CornerRadius(size.height / 2f, size.height / 2f)
-          drawRoundRect(
-            color = inkColor.copy(alpha = 0.12f),
-            cornerRadius = r
+          Icon(
+            imageVector = QuranIcons.Close,
+            contentDescription = stringResource(R.string.hafiz_exit_mode),
+            tint = roseAccent,
+            modifier = Modifier.size(16.dp)
           )
-          val fillFrac = animatedProgress.coerceAtLeast(if (state.totalAyahs > 0) 0.06f else 0f)
-          if (fillFrac > 0f) {
-            drawRoundRect(
-              color = modeAccent,
-              size = Size(size.width * fillFrac, size.height),
-              cornerRadius = r
-            )
-          }
+        }
+
+        Box(
+          modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(btnBg)
+            .clickable(role = Role.Button, onClick = onToggleCollapse),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = QuranIcons.ChevronRight,
+            contentDescription = collapseDesc,
+            tint = mutedInk,
+            modifier = Modifier
+              .size(17.dp)
+              .rotate(if (state.collapsed) 180f else 0f)
+          )
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun StepActionGlyph(
+  tint: Color,
+  isRestart: Boolean,
+  modifier: Modifier = Modifier
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val stroke = 1.9.dp.toPx()
+    if (isRestart) {
+      val cx = w * 0.5f
+      val cy = h * 0.5f
+      val r = (minOf(w, h) - stroke * 2.2f) * 0.48f
+      val arcSize = Size(r * 2f, r * 2f)
+      val topLeft = Offset(cx - r, cy - r)
+      // Clockwise arc ending cleanly at -45° (top-right)
+      drawArc(
+        color = tint,
+        startAngle = 35f,
+        sweepAngle = 280f,
+        useCenter = false,
+        topLeft = topLeft,
+        size = arcSize,
+        style = Stroke(width = stroke, cap = StrokeCap.Round)
+      )
+      val diag = r * 0.7071f
+      val tipX = cx + diag
+      val tipY = cy - diag
+      val wing = r * 0.58f
+      val head = Path().apply {
+        moveTo(tipX - wing, tipY)
+        lineTo(tipX, tipY)
+        lineTo(tipX, tipY - wing)
+      }
+      drawPath(
+        path = head,
+        color = tint,
+        style = Stroke(width = stroke, cap = StrokeCap.Round)
+      )
+    } else {
+      // Crisp forward arrow ->
+      val cy = h * 0.5f
+      drawLine(
+        color = tint,
+        start = Offset(w * 0.16f, cy),
+        end = Offset(w * 0.80f, cy),
+        strokeWidth = stroke,
+        cap = StrokeCap.Round
+      )
+      val chevron = Path().apply {
+        moveTo(w * 0.52f, h * 0.22f)
+        lineTo(w * 0.82f, cy)
+        lineTo(w * 0.52f, h * 0.78f)
+      }
+      drawPath(
+        path = chevron,
+        color = tint,
+        style = Stroke(width = stroke, cap = StrokeCap.Round)
+      )
     }
   }
 }
@@ -689,6 +764,53 @@ private fun FlagGlyph(
         path = flagPath,
         color = tint,
         style = Stroke(width = stroke, cap = StrokeCap.Round)
+      )
+    }
+  }
+}
+
+@Composable
+private fun EyeGlyph(
+  tint: Color,
+  slashed: Boolean,
+  modifier: Modifier = Modifier
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val stroke = 1.45.dp.toPx()
+
+    val outline = Path().apply {
+      moveTo(w * 0.08f, h * 0.50f)
+      quadraticTo(w * 0.50f, h * 0.06f, w * 0.92f, h * 0.50f)
+      quadraticTo(w * 0.50f, h * 0.94f, w * 0.08f, h * 0.50f)
+      close()
+    }
+    drawPath(
+      path = outline,
+      color = tint,
+      style = Stroke(width = stroke, cap = StrokeCap.Round)
+    )
+
+    if (slashed) {
+      drawCircle(
+        color = tint,
+        radius = h * 0.14f,
+        center = Offset(w * 0.50f, h * 0.50f),
+        style = Stroke(width = stroke * 0.85f)
+      )
+      drawLine(
+        color = tint,
+        start = Offset(w * 0.18f, h * 0.16f),
+        end = Offset(w * 0.82f, h * 0.84f),
+        strokeWidth = stroke * 1.05f,
+        cap = StrokeCap.Round
+      )
+    } else {
+      drawCircle(
+        color = tint,
+        radius = h * 0.17f,
+        center = Offset(w * 0.50f, h * 0.50f)
       )
     }
   }

@@ -109,9 +109,10 @@ class AyahNoteSheetWrapper private constructor(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    val existingNotes by remember(start) {
+    val existingNotesState by remember(start) {
       ayahNoteDao.notesForAyahFlow(start.sura, start.ayah)
-    }.collectAsState(initial = emptyList())
+    }.collectAsState(initial = null)
+    val existingNote = existingNotesState?.firstOrNull()
 
     var arabicPreview by remember(start, end) { mutableStateOf<String?>(null) }
     LaunchedEffect(start, end) {
@@ -136,7 +137,7 @@ class AyahNoteSheetWrapper private constructor(
       }
     }
 
-    var editingNoteId by remember { mutableStateOf<Long?>(null) }
+    var isEditingExisting by remember { mutableStateOf(false) }
     var titleText by remember { mutableStateOf(initialTitle) }
     var bodyText by remember { mutableStateOf("") }
 
@@ -236,167 +237,134 @@ class AyahNoteSheetWrapper private constructor(
             }
           }
 
-          // Existing notes for this ayah
-          if (existingNotes.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-              text = stringResource(R.string.ayah_note_existing_header),
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              existingNotes.forEach { note ->
-                ExistingNoteMiniCard(
-                  note = note,
-                  isEditing = editingNoteId == note.id,
-                  onEdit = {
-                    editingNoteId = note.id
-                    titleText = note.title
-                    bodyText = note.body
-                  },
-                  onDelete = {
+          // Single note per ayah: view/edit if present, or compose if none exists yet
+          if (existingNotesState != null) {
+            if (existingNote != null && !isEditingExisting) {
+              Spacer(modifier = Modifier.height(14.dp))
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                  if (existingNote.title.isNotBlank()) {
+                    Text(
+                      text = existingNote.title,
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.SemiBold,
+                      color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                  }
+                  Text(
+                    text = existingNote.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 22.sp
+                  )
+                }
+              }
+
+              Spacer(modifier = Modifier.height(12.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                TextButton(
+                  onClick = {
                     scope.launch {
-                      if (editingNoteId == note.id) {
-                        editingNoteId = null
-                        titleText = ""
-                        bodyText = ""
-                      }
-                      ayahNoteDao.deleteNote(note.id)
+                      ayahNoteDao.deleteNote(existingNote.id)
+                      sheetState.hide()
+                      dispatchDismissOnce()
                     }
                   }
-                )
-              }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-          }
-
-          Spacer(modifier = Modifier.height(12.dp))
-          Text(
-            text = stringResource(
-              if (editingNoteId != null) R.string.ayah_note_edit_header else R.string.ayah_note_new_header
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-          Spacer(modifier = Modifier.height(8.dp))
-
-          OutlinedTextField(
-            value = titleText,
-            onValueChange = { titleText = it },
-            label = { Text(stringResource(R.string.ayah_note_title_hint)) },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-          )
-          Spacer(modifier = Modifier.height(10.dp))
-          OutlinedTextField(
-            value = bodyText,
-            onValueChange = { bodyText = it },
-            label = { Text(stringResource(R.string.ayah_note_body_hint)) },
-            minLines = 3,
-            maxLines = 7,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-          )
-
-          Spacer(modifier = Modifier.height(14.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
-          ) {
-            if (editingNoteId != null) {
-              OutlinedButton(
-                onClick = {
-                  editingNoteId = null
-                  titleText = ""
-                  bodyText = ""
+                ) {
+                  Text(
+                    text = stringResource(R.string.ayah_note_delete),
+                    color = MaterialTheme.colorScheme.error
+                  )
                 }
-              ) {
-                Text(stringResource(android.R.string.cancel))
-              }
-            }
-            Button(
-              enabled = bodyText.isNotBlank(),
-              onClick = {
-                val idToUpdate = editingNoteId
-                val cleanTitle = titleText.trim()
-                val cleanBody = bodyText.trim()
-                scope.launch {
-                  if (idToUpdate != null) {
-                    ayahNoteDao.updateNote(idToUpdate, cleanTitle, cleanBody)
-                  } else {
-                    ayahNoteDao.addNote(start, end, cleanTitle, cleanBody)
+                Spacer(modifier = Modifier.weight(1f))
+                Button(
+                  onClick = {
+                    titleText = existingNote.title
+                    bodyText = existingNote.body
+                    isEditingExisting = true
                   }
-                  onSavedToast()
-                  sheetState.hide()
-                  dispatchDismissOnce()
+                ) {
+                  Text(stringResource(R.string.ayah_note_edit))
                 }
               }
-            ) {
-              Text(stringResource(R.string.ayah_note_save))
-            }
-          }
-        }
-      }
-    }
-  }
+            } else {
+              Spacer(modifier = Modifier.height(12.dp))
+              Text(
+                text = stringResource(
+                  if (existingNote != null) R.string.ayah_note_edit_header else R.string.ayah_note_new_header
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+              Spacer(modifier = Modifier.height(8.dp))
 
-  @Composable
-  private fun ExistingNoteMiniCard(
-    note: AyahNote,
-    isEditing: Boolean,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-  ) {
-    Surface(
-      shape = RoundedCornerShape(12.dp),
-      color = if (isEditing) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-      } else {
-        MaterialTheme.colorScheme.surface
-      },
-      border = BorderStroke(
-        width = 1.dp,
-        color = if (isEditing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-      ),
-      modifier = Modifier.fillMaxWidth()
-    ) {
-      Column(modifier = Modifier.padding(12.dp)) {
-        if (note.title.isNotBlank()) {
-          Text(
-            text = note.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-          )
-          Spacer(modifier = Modifier.height(3.dp))
-        }
-        Text(
-          text = note.body,
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 4,
-          overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.End,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          TextButton(onClick = onEdit) {
-            Text(stringResource(R.string.ayah_note_edit))
-          }
-          Spacer(modifier = Modifier.width(4.dp))
-          TextButton(onClick = onDelete) {
-            Text(
-              text = stringResource(R.string.ayah_note_delete),
-              color = MaterialTheme.colorScheme.error
-            )
+              OutlinedTextField(
+                value = titleText,
+                onValueChange = { titleText = it },
+                label = { Text(stringResource(R.string.ayah_note_title_hint)) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+              )
+              Spacer(modifier = Modifier.height(10.dp))
+              OutlinedTextField(
+                value = bodyText,
+                onValueChange = { bodyText = it },
+                label = { Text(stringResource(R.string.ayah_note_body_hint)) },
+                minLines = 3,
+                maxLines = 7,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+              )
+
+              Spacer(modifier = Modifier.height(14.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+              ) {
+                if (existingNote != null) {
+                  OutlinedButton(
+                    onClick = {
+                      isEditingExisting = false
+                      titleText = existingNote.title
+                      bodyText = existingNote.body
+                    }
+                  ) {
+                    Text(stringResource(android.R.string.cancel))
+                  }
+                }
+                Button(
+                  enabled = bodyText.isNotBlank(),
+                  onClick = {
+                    val cleanTitle = titleText.trim()
+                    val cleanBody = bodyText.trim()
+                    scope.launch {
+                      if (existingNote != null) {
+                        ayahNoteDao.updateNote(existingNote.id, cleanTitle, cleanBody)
+                      } else {
+                        ayahNoteDao.addNote(start, end, cleanTitle, cleanBody)
+                      }
+                      onSavedToast()
+                      sheetState.hide()
+                      dispatchDismissOnce()
+                    }
+                  }
+                ) {
+                  Text(stringResource(R.string.ayah_note_save))
+                }
+              }
+            }
           }
         }
       }

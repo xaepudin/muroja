@@ -112,6 +112,82 @@ class HifzEntryDao @Inject constructor(
     } ?: 0L
     val initialLastReviewed = if (status == HifzPageStatus.MEMORIZED) nowMillis else 0L
     queries.transactionWithResult {
+      val existing = queries.hifzEntryByRange(
+        start_sura = orderedStart.sura.toLong(),
+        start_ayah = orderedStart.ayah.toLong(),
+        end_sura = orderedEnd.sura.toLong(),
+        end_ayah = orderedEnd.ayah.toLong()
+      ).executeAsOneOrNull()
+      if (existing != null) {
+        return@transactionWithResult existing._id
+      }
+      queries.insertHifzEntry(
+        title = cleanTitle,
+        target_type = targetType.name,
+        start_sura = orderedStart.sura.toLong(),
+        start_ayah = orderedStart.ayah.toLong(),
+        end_sura = orderedEnd.sura.toLong(),
+        end_ayah = orderedEnd.ayah.toLong(),
+        start_page = orderedStartPage.toLong(),
+        end_page = orderedEndPage.toLong(),
+        status = status.name,
+        strength = 2L,
+        review_count = 0L,
+        last_reviewed_at = initialLastReviewed,
+        next_review_at = initialNextReview,
+        created_at = nowMillis,
+        note = cleanNote,
+        stability_days = initialSchedule?.stabilityDays ?: 0.0,
+        ease_factor = initialSchedule?.easeFactor ?: HifzSrsScheduler.DEFAULT_EASE,
+        lapse_count = 0L,
+        streak = initialSchedule?.streak?.toLong() ?: 0L,
+        daily_goal_pages = dailyGoalPages.coerceAtLeast(0.0)
+      )
+      queries.lastInsertedHifzEntryId().executeAsOne()
+    }
+  }
+
+  /**
+   * Inserts a new Hifz target only if no entry with the same `(start, end)` range already exists.
+   * Returns the new entry ID, or `null` if a duplicate range is already present.
+   */
+  suspend fun addEntryIfNotExists(
+    title: String,
+    targetType: HifzTargetType,
+    start: SuraAyah,
+    end: SuraAyah,
+    startPage: Int,
+    endPage: Int,
+    status: HifzPageStatus = HifzPageStatus.LEARNING,
+    note: String = "",
+    dailyGoalPages: Double = 0.0,
+    nowMillis: Long = System.currentTimeMillis()
+  ): Long? = withContext(Dispatchers.IO) {
+    val cleanTitle = title.trim()
+    val cleanNote = note.trim()
+    val orderedStart = minOf(start, end)
+    val orderedEnd = maxOf(start, end)
+    val orderedStartPage = minOf(startPage, endPage)
+    val orderedEndPage = maxOf(startPage, endPage)
+    val initialSchedule = if (status == HifzPageStatus.MEMORIZED) {
+      HifzSrsScheduler.computeNext(strength = 2, currentStabilityDays = 0.0)
+    } else {
+      null
+    }
+    val initialNextReview = initialSchedule?.let {
+      nowMillis + TimeUnit.DAYS.toMillis(it.intervalDays.toLong())
+    } ?: 0L
+    val initialLastReviewed = if (status == HifzPageStatus.MEMORIZED) nowMillis else 0L
+    queries.transactionWithResult {
+      val existing = queries.hifzEntryByRange(
+        start_sura = orderedStart.sura.toLong(),
+        start_ayah = orderedStart.ayah.toLong(),
+        end_sura = orderedEnd.sura.toLong(),
+        end_ayah = orderedEnd.ayah.toLong()
+      ).executeAsOneOrNull()
+      if (existing != null) {
+        return@transactionWithResult null
+      }
       queries.insertHifzEntry(
         title = cleanTitle,
         target_type = targetType.name,
@@ -226,7 +302,6 @@ class HifzEntryDao @Inject constructor(
     queries.transactionWithResult {
       val existingKeys = queries.allHifzEntries().executeAsList().mapTo(mutableSetOf()) { row ->
         EntryKey(
-          targetType = HifzTargetType.fromKey(row.target_type),
           start = SuraAyah(row.start_sura.toInt(), row.start_ayah.toInt()),
           end = SuraAyah(row.end_sura.toInt(), row.end_ayah.toInt())
         )
@@ -242,7 +317,7 @@ class HifzEntryDao @Inject constructor(
         }
         val orderedStart = minOf(entry.start, entry.end)
         val orderedEnd = maxOf(entry.start, entry.end)
-        val key = EntryKey(entry.targetType, orderedStart, orderedEnd)
+        val key = EntryKey(orderedStart, orderedEnd)
         if (!existingKeys.add(key)) continue
 
         val orderedStartPage = minOf(entry.startPage, entry.endPage).coerceAtLeast(1)
@@ -276,7 +351,6 @@ class HifzEntryDao @Inject constructor(
   }
 
   private data class EntryKey(
-    val targetType: HifzTargetType,
     val start: SuraAyah,
     val end: SuraAyah
   )

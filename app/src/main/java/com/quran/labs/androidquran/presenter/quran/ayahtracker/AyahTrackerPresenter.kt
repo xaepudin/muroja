@@ -484,7 +484,7 @@ class AyahTrackerPresenter @Inject constructor(
       } else {
         val target = ordered.lastOrNull { candidate ->
           val progress = candidate.getHafizProgress()
-          progress != null && (progress.revealedAyahs > 0 || progress.revealedWords > 0)
+          progress != null && progress.hasExplicitReveal
         } ?: return
         target.hidePreviousHafizPageAyah(target.page)
       }

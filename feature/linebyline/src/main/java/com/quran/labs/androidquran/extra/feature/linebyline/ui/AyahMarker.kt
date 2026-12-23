@@ -20,7 +20,9 @@ fun AyahMarker(
   innerColor: Color,
   text: String,
   textColor: Color,
-  textWidthRatio: Float
+  textWidthRatio: Float,
+  hasTadabburNote: Boolean = false,
+  noteBadgeColor: Color = Color(0xFFD4912A)
 ) {
   val textMeasurer = rememberTextMeasurer()
 
@@ -36,12 +38,13 @@ fun AyahMarker(
     val xOffset = ((centerX * this.size.width) - (markerDimen / 2))
     val yStart = (this.size.height - lineHeight) / lastLineIndex * lineId
     val yOffset = (yStart + (centerY * lineHeight) - (markerDimen / 2))
+    val center = Offset(xOffset + radius, yOffset + radius)
 
-    drawCircle(innerColor, radius, center = Offset(xOffset + radius, yOffset + radius))
+    drawCircle(innerColor, radius, center = center)
     drawCircle(
       color = ringColor,
       radius = radius,
-      center = Offset(xOffset + radius, yOffset + radius),
+      center = center,
       style = Stroke(width = strokeWidth)
     )
 
@@ -56,5 +59,23 @@ fun AyahMarker(
         yOffset + (radius - (measurement.size.height / 2)) + 4 - 1
       )
     )
+
+    if (hasTadabburNote) {
+      val badgeRadius = radius * 0.36f
+      val badgeCenter = Offset(
+        center.x + radius * 0.78f,
+        center.y - radius * 0.78f
+      )
+      drawCircle(
+        color = innerColor,
+        radius = badgeRadius + strokeWidth * 1.4f,
+        center = badgeCenter
+      )
+      drawCircle(
+        color = noteBadgeColor,
+        radius = badgeRadius,
+        center = badgeCenter
+      )
+    }
   }
 }

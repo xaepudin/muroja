@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
+import com.quran.data.model.SuraAyah
 import com.quran.data.source.PageContentType
 import com.quran.labs.androidquran.extra.feature.linebyline.model.PageInfo
 import com.quran.labs.androidquran.extra.feature.linebyline.model.SidelinesPosition
@@ -176,7 +177,9 @@ fun QuranPageWrapper(
         // was 0.0375f for sub-100 ayat, but breaks ayah 77/78/87/88
         // note that, sometimes, this breaks the second time the activity is loaded
         textWidthRatio = if (it.ayah > 100) 0.03f else 0.0370f,
-        textColor = textColor
+        textColor = textColor,
+        hasTadabburNote = SuraAyah(it.sura, it.ayah) in pageInfo.notedAyahs,
+        noteBadgeColor = if (isNightMode) Color(0xFFE8AB4C) else Color(0xFFD4912A)
       )
     },
     highlightComposable = { highlight, color ->

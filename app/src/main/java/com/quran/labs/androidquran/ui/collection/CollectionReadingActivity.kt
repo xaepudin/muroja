@@ -1263,27 +1263,13 @@ class CollectionReadingActivity : AppCompatActivity() {
             }
           }
 
-          // Build rich 1-2 line Arabic ayah previews for every entry in the Entries tab
+          // Build crisp 1-line Arabic ayah preview for every entry in the Entries tab
           val previewsByEntryId = HashMap<Long, String>(sortedEntries.size)
           for (entry in sortedEntries) {
             val firstId = quranInfo.getAyahId(entry.startSura, entry.startAyah)
             val firstText = textByAyahId[firstId]
             if (!firstText.isNullOrBlank()) {
-              val hasSecondAyah =
-                entry.startSura < entry.endSura || entry.startAyah < entry.endAyah
-              val preview = if (hasSecondAyah && firstText.length < 75) {
-                val secondSura = if (entry.startAyah < quranInfo.getNumberOfAyahs(entry.startSura)) {
-                  entry.startSura
-                } else {
-                  entry.startSura + 1
-                }
-                val secondAyah = if (secondSura == entry.startSura) entry.startAyah + 1 else 1
-                val secondText = textByAyahId[quranInfo.getAyahId(secondSura, secondAyah)]
-                if (!secondText.isNullOrBlank()) "$firstText ۝ $secondText" else firstText
-              } else {
-                firstText
-              }
-              previewsByEntryId[entry.id] = preview
+              previewsByEntryId[entry.id] = firstText
             }
           }
 

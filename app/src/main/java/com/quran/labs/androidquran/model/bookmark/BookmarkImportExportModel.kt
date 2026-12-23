@@ -12,10 +12,13 @@ import com.quran.data.model.bookmark.BackupCollection
 import com.quran.data.model.bookmark.BackupCollectionEntry
 import com.quran.data.model.bookmark.BackupHifzEntry
 import com.quran.data.model.bookmark.BackupHifzPage
+import com.quran.data.model.bookmark.BackupKhatamPlan
 import com.quran.data.model.bookmark.BackupReadingBookmark
 import com.quran.data.model.bookmark.BookmarkData
 import com.quran.data.model.highlight.HighlightColor
 import com.quran.labs.androidquran.R
+import com.quran.labs.androidquran.khatam.KhatamGoalType
+import com.quran.labs.androidquran.khatam.KhatamPlanRepository
 import com.quran.mobile.bookmark.importdata.BookmarkBackupImportNormalizer
 import com.quran.mobile.bookmark.importdata.MobileSyncImporter
 import com.quran.mobile.bookmark.model.ReadingBookmarkPageMapper
@@ -53,7 +56,8 @@ class BookmarkImportExportModel @Inject internal constructor(
   private val collectionDao: AyahCollectionDao,
   private val hifzProgressDao: HifzProgressDao,
   private val hifzEntryDao: HifzEntryDao,
-  private val ayahNoteDao: AyahNoteDao
+  private val ayahNoteDao: AyahNoteDao,
+  private val khatamPlanRepository: KhatamPlanRepository
 ) {
   fun readBookmarks(source: BufferedSource): Single<BookmarkData> {
     return Single.defer {
@@ -152,6 +156,7 @@ class BookmarkImportExportModel @Inject internal constructor(
               note = collection.note,
               color = collection.color?.name.orEmpty(),
               showOnPage = collection.showOnPage,
+              pinned = collection.pinned,
               entries = collectionDao.entries(collection.id).map { entry ->
                 BackupCollectionEntry(
                   name = entry.name,
@@ -190,7 +195,8 @@ class BookmarkImportExportModel @Inject internal constructor(
               lastReviewedAt = entry.lastReviewedAt,
               nextReviewAt = entry.nextReviewAt,
               createdAt = entry.createdAt,
-              note = entry.note
+              note = entry.note,
+              dailyGoalPages = entry.dailyGoalPages
             )
           },
           ayahNotes = ayahNoteDao.notes().map { note ->
@@ -203,6 +209,21 @@ class BookmarkImportExportModel @Inject internal constructor(
               body = note.body,
               createdAt = note.createdAt,
               updatedAt = note.updatedAt
+            )
+          },
+          khatamPlan = khatamPlanRepository.currentState().takeIf {
+            it.isActive || it.completedKhatams > 0
+          }?.let { plan ->
+            BackupKhatamPlan(
+              isActive = plan.isActive,
+              goalType = plan.goalType.key,
+              targetDays = plan.targetDays,
+              fixedDailyPages = plan.fixedDailyPages,
+              totalPages = plan.totalPages,
+              currentPage = plan.currentPage,
+              pagesCompletedInCycle = plan.pagesCompletedInCycle,
+              startedAtMillis = plan.startedAtMillis,
+              completedKhatams = plan.completedKhatams
             )
           }
         )
@@ -228,6 +249,22 @@ class BookmarkImportExportModel @Inject internal constructor(
     importMemorizedPages(data.memorizedPages)
     importHifzEntries(data.hifzEntries)
     importAyahNotes(data.ayahNotes)
+    importKhatamPlan(data.khatamPlan)
+  }
+
+  private fun importKhatamPlan(plan: BackupKhatamPlan?) {
+    if (plan == null) return
+    khatamPlanRepository.restoreFromBackup(
+      isActive = plan.isActive,
+      goalType = KhatamGoalType.fromKey(plan.goalType),
+      targetDays = plan.targetDays,
+      fixedDailyPages = plan.fixedDailyPages,
+      totalPages = plan.totalPages,
+      currentPage = plan.currentPage,
+      pagesCompletedInCycle = plan.pagesCompletedInCycle,
+      startedAtMillis = plan.startedAtMillis,
+      completedKhatams = plan.completedKhatams
+    )
   }
 
   private suspend fun importAyahNotes(notes: List<BackupAyahNote>) {
@@ -265,7 +302,8 @@ class BookmarkImportExportModel @Inject internal constructor(
         lastReviewedAt = item.lastReviewedAt,
         nextReviewAt = item.nextReviewAt,
         createdAt = item.createdAt,
-        note = item.note
+        note = item.note,
+        dailyGoalPages = item.dailyGoalPages
       )
     }
     hifzEntryDao.importEntries(models)
@@ -314,22 +352,45 @@ class BookmarkImportExportModel @Inject internal constructor(
         val nextNote = if (existing.note.isBlank() && note.isNotEmpty()) note else existing.note
         val nextColor = existing.color ?: parsedColor
         val nextShowOnPage = if (existing.color == null && parsedColor != null) showOnPage else existing.showOnPage
-        if (nextNote != existing.note || nextColor != existing.color || nextShowOnPage != existing.showOnPage) {
-          collectionDao.updateCollection(existing.id, existing.name, nextNote, nextColor, nextShowOnPage)
-          existing.copy(note = nextNote, color = nextColor, showOnPage = nextShowOnPage)
-            .also { existingCollections[name] = it }
+        val nextPinned = existing.pinned || backupCollection.pinned
+        if (nextNote != existing.note ||
+          nextColor != existing.color ||
+          nextShowOnPage != existing.showOnPage ||
+          nextPinned != existing.pinned
+        ) {
+          collectionDao.updateCollection(
+            existing.id,
+            existing.name,
+            nextNote,
+            nextColor,
+            nextShowOnPage,
+            pinned = nextPinned
+          )
+          existing.copy(
+            note = nextNote,
+            color = nextColor,
+            showOnPage = nextShowOnPage,
+            pinned = nextPinned
+          ).also { existingCollections[name] = it }
         } else {
           existing
         }
       } ?: run {
-        val id = collectionDao.createCollection(name, note, parsedColor, showOnPage)
+        val id = collectionDao.createCollection(
+          name = name,
+          note = note,
+          color = parsedColor,
+          showOnPage = showOnPage,
+          pinned = backupCollection.pinned
+        )
         AyahCollection(
           id = id,
           name = name,
           entryCount = 0,
           note = note,
           color = parsedColor,
-          showOnPage = showOnPage
+          showOnPage = showOnPage,
+          pinned = backupCollection.pinned
         ).also { created -> existingCollections[name] = created }
       }
       val existingRanges = collectionDao.entries(collection.id)
@@ -364,6 +425,6 @@ class BookmarkImportExportModel @Inject internal constructor(
   )
 
   companion object {
-    private const val FILE_NAME = "quran_android.backup"
+    private const val FILE_NAME = "muroja_backup.json"
   }
 }

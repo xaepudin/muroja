@@ -503,10 +503,10 @@ public class QuranSettings implements PageThemeSettings {
       return 0;
     }
     final String modeKey = firstWordsKeyForMode(practice);
-    if (prefs.contains(modeKey)) {
-      return prefs.getInt(modeKey, practice.getDefaultFirstWords());
-    }
-    return practice.getDefaultFirstWords();
+    final int raw = prefs.contains(modeKey)
+        ? prefs.getInt(modeKey, practice.getDefaultFirstWords())
+        : practice.getDefaultFirstWords();
+    return raw > 0 ? 1 : 0;
   }
 
   public void setHafizFirstWordsCount(int count) {
@@ -514,9 +514,10 @@ public class QuranSettings implements PageThemeSettings {
     if (!practice.getAllowFirstWords()) {
       return;
     }
+    final int clamped = count > 0 ? 1 : 0;
     prefs.edit()
-        .putInt(firstWordsKeyForMode(practice), count)
-        .putInt(Constants.PREF_HAFIZ_FIRST_WORDS_COUNT, count)
+        .putInt(firstWordsKeyForMode(practice), clamped)
+        .putInt(Constants.PREF_HAFIZ_FIRST_WORDS_COUNT, clamped)
         .apply();
   }
 
@@ -619,6 +620,22 @@ public class QuranSettings implements PageThemeSettings {
 
   public void setHafizKeepNavigationBarVisible(boolean keepVisible) {
     prefs.edit().putBoolean(Constants.PREF_HAFIZ_KEEP_NAV_BAR, keepVisible).apply();
+  }
+
+  public boolean isHafizShowFlagButton() {
+    return prefs.getBoolean(Constants.PREF_HAFIZ_SHOW_FLAG_BUTTON, true);
+  }
+
+  public void setHafizShowFlagButton(boolean show) {
+    prefs.edit().putBoolean(Constants.PREF_HAFIZ_SHOW_FLAG_BUTTON, show).apply();
+  }
+
+  public String getListRowDensity() {
+    return prefs.getString(Constants.PREF_LIST_ROW_DENSITY, "standard");
+  }
+
+  public void setListRowDensity(String densityKey) {
+    prefs.edit().putString(Constants.PREF_LIST_ROW_DENSITY, densityKey).apply();
   }
 
   public boolean wantArabicInTranslationView() {

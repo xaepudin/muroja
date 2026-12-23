@@ -204,6 +204,7 @@ class HafizOptionsSheetWrapper(
 
     // Global (unbound to practice mode) toggles
     var keepNavBar by remember { mutableStateOf(quranSettings.isHafizKeepNavigationBarVisible) }
+    var showFlagButton by remember { mutableStateOf(quranSettings.isHafizShowFlagButton) }
     var showAudioBar by remember { mutableStateOf(initialShowAudioBar) }
     var hasCustomBarPos by remember { mutableStateOf(quranSettings.hasCustomHafizBarPosition()) }
 
@@ -404,52 +405,30 @@ class HafizOptionsSheetWrapper(
         )
       }
 
-      // Single-line Hint selector (Off | 1 | 2 | 3)
+      // Single-line First-word Hint toggle (Off / On)
       Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
       ) {
-        Row(
+        Column(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 12.dp)
         ) {
-          Text(
-            text = stringResource(R.string.hafiz_hint_label),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-          ) {
-            listOf(0, 1, 2, 3).forEach { count ->
-              val label = if (count == 0) {
-                stringResource(R.string.hafiz_first_words_none_short)
-              } else {
-                count.toString()
+          CompactToggleRow(
+            title = stringResource(R.string.hafiz_hint_first_word),
+            checked = !isExam && firstWordsCount > 0,
+            enabled = !isExam,
+            onCheckedChange = { checked ->
+              val next = if (checked) 1 else 0
+              firstWordsCount = next
+              onUpdateSettings { s ->
+                s.setHafizModeEnabled(true)
+                s.setHafizFirstWordsCount(next)
               }
-              SegmentedPill(
-                label = label,
-                selected = !isExam && firstWordsCount == count,
-                enabled = !isExam,
-                accent = activeAccent,
-                onClick = {
-                  firstWordsCount = count
-                  onUpdateSettings { s ->
-                    s.setHafizModeEnabled(true)
-                    s.setHafizFirstWordsCount(count)
-                  }
-                },
-                modifier = Modifier.weight(1f)
-              )
             }
-          }
+          )
         }
       }
 
@@ -471,6 +450,15 @@ class HafizOptionsSheetWrapper(
               keepNavBar = checked
               onKeepNavBarStateChanged(checked)
               onToggleKeepNavBar(checked)
+            }
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+          CompactToggleRow(
+            title = stringResource(R.string.hafiz_options_show_flag_button),
+            checked = showFlagButton,
+            onCheckedChange = { checked ->
+              showFlagButton = checked
+              onUpdateSettings { it.setHafizShowFlagButton(checked) }
             }
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -1157,53 +1145,17 @@ class HafizOptionsSheetWrapper(
   }
 
   @Composable
-  private fun SegmentedPill(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-  ) {
-    val bg = if (selected) {
-      accent.copy(alpha = 0.16f)
-    } else {
-      MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
-    }
-    val borderColor = if (selected) accent.copy(alpha = 0.55f) else Color.Transparent
-    val textColor = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-      modifier = modifier
-        .height(32.dp)
-        .clip(RoundedCornerShape(9.dp))
-        .background(bg)
-        .border(1.dp, borderColor, RoundedCornerShape(9.dp))
-        .alpha(if (enabled) 1f else 0.38f)
-        .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        .padding(horizontal = 6.dp),
-      contentAlignment = Alignment.Center
-    ) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        color = textColor,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-    }
-  }
-
-  @Composable
   private fun CompactToggleRow(
     title: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
   ) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+        .alpha(if (enabled) 1f else 0.42f)
+        .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }
         .padding(vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1219,12 +1171,13 @@ class HafizOptionsSheetWrapper(
       Spacer(modifier = Modifier.width(10.dp))
       Switch(
         checked = checked,
+        enabled = enabled,
         onCheckedChange = onCheckedChange
       )
     }
   }
 
   companion object {
-    private const val MAX_FIRST_WORDS = 3
+    private const val MAX_FIRST_WORDS = 1
   }
 }

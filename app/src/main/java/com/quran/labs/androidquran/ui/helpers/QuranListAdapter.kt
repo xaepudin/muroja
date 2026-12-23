@@ -18,8 +18,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.quran.data.model.bookmark.Tag
 import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.common.ui.core.CollectionNames
+import com.quran.labs.androidquran.data.ListRowDensity
 import com.quran.labs.androidquran.ui.QuranActivity
 import com.quran.labs.androidquran.ui.util.TypefaceManager
+import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.labs.androidquran.util.QuranUtils
 import com.quran.labs.androidquran.view.JuzView
 import com.quran.labs.androidquran.view.TagsViewGroup
@@ -39,6 +41,13 @@ class QuranListAdapter(
   private val locale = QuranUtils.getCurrentLocale()
   private val meQuranTypeface by lazy { TypefaceManager.getMeQuranTypeface(context) }
   private val defaultTitleTypeface: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+  var rowDensity: ListRowDensity = ListRowDensity.fromKey(QuranSettings.getInstance(context).listRowDensity)
+    set(value) {
+      if (field != value) {
+        field = value
+        notifyDataSetChanged()
+      }
+    }
   private val emptyColorAlpha =
     ResourcesCompat.getFloat(context.resources, R.dimen.empty_highlight_alpha)
   private var tagMap: Map<String, Tag> = emptyMap()
@@ -194,12 +203,46 @@ class QuranListAdapter(
 
   private fun getQuranRow(position: Int): QuranRow = elements[position]
 
+  private fun dp(value: Int): Int =
+    (value * context.resources.displayMetrics.density).toInt()
+
   private fun bindRow(vh: HeaderHolder, position: Int) {
     val holder = vh as ViewHolder
     bindHeader(vh, position)
     val item = elements[position]
+    val density = rowDensity
 
     with(holder) {
+      val minH = dp(density.rowMinHeightDp)
+      if (itemView.minimumHeight != minH) {
+        itemView.minimumHeight = minH
+      }
+      val vPad = dp(density.xmlVerticalPaddingDp)
+      (title.parent as? ViewGroup)?.let { textCol ->
+        val lp = textCol.layoutParams as? ViewGroup.MarginLayoutParams
+        if (lp != null && (lp.topMargin != vPad || lp.bottomMargin != vPad)) {
+          lp.topMargin = vPad
+          lp.bottomMargin = vPad
+          textCol.layoutParams = lp
+        }
+      }
+      val badgePx = dp(density.badgeSizeDp)
+      if (number.layoutParams.width != badgePx || number.layoutParams.height != badgePx) {
+        number.layoutParams = number.layoutParams.apply {
+          width = badgePx
+          height = badgePx
+        }
+      }
+      if (image.layoutParams.width != badgePx || image.layoutParams.height != badgePx) {
+        image.layoutParams = image.layoutParams.apply {
+          width = badgePx
+          height = badgePx
+        }
+      }
+      number.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.badgeTextSp)
+      metadata.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.subtitleSp)
+      pageNumber.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.subtitleSp)
+
       number.text = QuranUtils.getLocalizedNumber(item.sura)
       metadata.visibility = View.VISIBLE
       metadata.text = item.metadata
@@ -210,7 +253,7 @@ class QuranListAdapter(
       when {
         item.juzType != null -> {
           title.typeface = meQuranTypeface
-          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.juzArabicSp)
           title.includeFontPadding = true
           image.setImageDrawable(
             JuzView(context, item.juzType, item.juzOverlayText)
@@ -220,13 +263,13 @@ class QuranListAdapter(
         }
         item.imageResource == null -> {
           title.typeface = defaultTitleTypeface
-          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.titleSp)
           number.visibility = View.VISIBLE
           image.visibility = View.GONE
         }
         else -> {
           title.typeface = defaultTitleTypeface
-          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.titleSp)
           image.setImageResource(item.imageResource)
           if (item.imageFilterColorResource == null) {
             image.colorFilter = null

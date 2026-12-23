@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,6 +74,7 @@ import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.ayahsearch.LafziSearchRepository
 import com.quran.labs.androidquran.common.ui.core.QuranIcons
 import com.quran.labs.androidquran.common.ui.core.QuranTheme
+import com.quran.labs.androidquran.data.ListRowDensity
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.model.collection.StarterPacks
 import com.quran.labs.androidquran.ui.QuranActivity
@@ -113,11 +115,19 @@ class HifzFragment : Fragment() {
   @Inject lateinit var quranDisplayData: QuranDisplayData
   @Inject lateinit var quranSettings: QuranSettings
 
+  private val rowDensityState = mutableStateOf(ListRowDensity.STANDARD)
+
   private enum class ShelfFilter { ALL, DUE, AYAHS, SURAHS, JUZ, PAGES }
 
   override fun onAttach(context: Context) {
     super.onAttach(context)
     (context.applicationContext as QuranApplication).applicationComponent.inject(this)
+    rowDensityState.value = ListRowDensity.fromKey(quranSettings.listRowDensity)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    rowDensityState.value = ListRowDensity.fromKey(quranSettings.listRowDensity)
   }
 
   override fun onCreateView(
@@ -543,7 +553,7 @@ class HifzFragment : Fragment() {
         onDismiss = { showAddSheet = false },
         onConfirm = { draft ->
           scope.launch {
-            hifzEntryDao.addEntry(
+            val insertedId = hifzEntryDao.addEntryIfNotExists(
               title = draft.title,
               targetType = draft.targetType,
               start = draft.start,
@@ -554,11 +564,12 @@ class HifzFragment : Fragment() {
               note = draft.note,
               dailyGoalPages = draft.dailyGoalPages
             )
-            Toast.makeText(
-              context,
-              localResources.getString(R.string.hifz_entry_added, draft.title),
-              Toast.LENGTH_SHORT
-            ).show()
+            val toastText = if (insertedId != null) {
+              localResources.getString(R.string.hifz_entry_added, draft.title)
+            } else {
+              localResources.getString(R.string.collection_already_in_hifz)
+            }
+            Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
           }
         }
       )
@@ -727,6 +738,7 @@ class HifzFragment : Fragment() {
     onMore: (HifzEntry) -> Unit
   ) {
     val context = LocalContext.current
+    val rowDensity = rowDensityState.value
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
       ShelfSectionLabel(title)
       Surface(
@@ -746,20 +758,27 @@ class HifzFragment : Fragment() {
             Row(
               modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
                 .combinedClickable(
                   onClick = { onOpen(entry) },
                   onLongClick = { onMore(entry) }
                 )
-                .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
+                .padding(
+                  start = 14.dp,
+                  end = 6.dp,
+                  top = rowDensity.composeVerticalPaddingDp.dp,
+                  bottom = rowDensity.composeVerticalPaddingDp.dp
+                ),
               verticalAlignment = Alignment.CenterVertically
             ) {
               Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
               ) {
                 Text(
                   text = entry.title,
                   style = MaterialTheme.typography.bodyMedium,
+                  fontSize = rowDensity.titleSp.sp,
                   fontWeight = FontWeight.Bold,
                   color = MaterialTheme.colorScheme.onSurface,
                   maxLines = 1,
@@ -768,7 +787,7 @@ class HifzFragment : Fragment() {
                 Text(
                   text = subtitle,
                   style = MaterialTheme.typography.bodySmall,
-                  fontSize = 11.5.sp,
+                  fontSize = rowDensity.subtitleSp.sp,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis

@@ -182,6 +182,28 @@
   <!-- Ayah search (Lafzi) -->
   <string name="ayah_search_title">Ayah search</string>
   <string name="ayah_search_hint">Search by lafaz, e.g. bismillah</string>
+  <string name="search_hub_hint">Search Quran, notes, collections…</string>
+  <string name="search_tab_quran">Quran</string>
+  <string name="search_tab_meaning">Meaning</string>
+  <string name="search_tab_library">My Library</string>
+  <string name="search_options_tooltip">Search options</string>
+  <string name="search_library_empty_hint">Search your Tadabbur notes, collections, and Hifz library</string>
+  <string name="search_library_no_results">No notes, collections, or Hifz items matching \"%1$s\"</string>
+  <string name="search_library_section_notes">Tadabbur Notes</string>
+  <string name="search_library_section_collections">Collections</string>
+  <string name="search_library_section_hifz">Hifz Library</string>
+  <string name="search_quick_jump_page">Jump to Page %1$d</string>
+  <string name="search_quick_jump_ayah">Jump to %1$s %2$d:%3$d</string>
+  <string name="search_quick_jump_surah">Jump to Surah %1$s</string>
+  <string name="search_filter_all">All</string>
+  <string name="search_filter_library">Library</string>
+  <string name="search_quick_open_title">Quick open</string>
+  <string name="search_from_library_title">From your library</string>
+  <string name="search_see_all_library">See all (%1$d)</string>
+  <string name="search_badge_note">Note</string>
+  <string name="search_badge_collection">Collection</string>
+  <string name="search_badge_hifz">Hifz</string>
+  <string name="search_guide_hint">Type Arabic, lafz, meaning, 2:255, or your notes</string>
   <string name="ayah_search_initial">Type a lafaz in Latin letters (bismillah) or Arabic, then press search.</string>
   <string name="ayah_search_searching">Searching…</string>
   <string name="ayah_search_no_results">No ayah found for \"%1$s\"</string>
@@ -319,11 +341,11 @@
   <string name="prefs_dual_page_mode_enabled">In landscape, two pages will appear side by side.</string>
   <string name="prefs_dual_page_mode_disabled">In landscape, only one page will appear.</string>
   <string name="prefs_category_advanced">Advanced Options</string>
-  <string name="prefs_category_advanced_summary">Import/export bookmarks, set Quran data directory, etc.</string>
+  <string name="prefs_category_advanced_summary">Backup &amp; restore personal data, storage location, and logs</string>
   <string name="prefs_import_title">Import</string>
-  <string name="prefs_import_summary">Import a backup of bookmarks and collections</string>
+  <string name="prefs_import_summary">Restore bookmarks, collections, Tadabbur notes, Hifz, and Khatam plan</string>
   <string name="prefs_export_title">Export</string>
-  <string name="prefs_export_summary">Export a backup of bookmarks and collections</string>
+  <string name="prefs_export_summary">Back up bookmarks, collections, Tadabbur notes, Hifz, and Khatam plan</string>
   <string name="prefs_export_csv_title">Export CSV</string>
   <string name="prefs_export_csv_summary">Export a copy of bookmarks and collections in CSV</string>
   <string name="prefs_page_type_title">Page Type (experimental)</string>
@@ -926,9 +948,21 @@
   <string name="khatam_approx_days_to_finish">About %1$d days to finish</string>
   <string name="khatam_start_page_label">Start at page</string>
   <string name="khatam_current_page_label">Current page</string>
-  <string name="khatam_use_last_page">Page %1$d</string>
+  <string name="khatam_use_last_page">Last read (p. %1$d)</string>
   <string name="khatam_remove_plan">Stop plan</string>
   <string name="khatam_save_plan">Save</string>
+  <string name="khatam_empty_juz_title">30-Juz Khatam</string>
+  <string name="khatam_empty_juz_subtitle">Track your Khatam visually across all 30 Juz</string>
+  <string name="khatam_juz_of_total">Juz %1$d of 30</string>
+  <string name="khatam_today_short">%1$d / %2$d pages today</string>
+  <string name="khatam_page_sura_summary">Page %1$d · %2$s</string>
+  <string name="khatam_map_button">Map</string>
+  <string name="khatam_continue_short">Continue</string>
+  <string name="khatam_map_title">30-Juz Map</string>
+  <string name="khatam_map_subtitle">Tap any Juz to set your current position</string>
+  <string name="khatam_active_juz_label">Active Juz</string>
+  <string name="khatam_juz_starts_page">Juz %1$d · p. %2$d (%3$s)</string>
+  <string name="khatam_completed_cycles_label">Completed cycles</string>
 
   <!-- Starter Packs (Collections & Hifz) -->
   <string name="starter_pack_card_title">Start with curated packs</string>
@@ -1044,15 +1078,19 @@
   <string name="hafiz_custom_tab_visual">Style</string>
   <string name="hafiz_custom_tab_gestures">Gestures</string>
   <string name="hafiz_hint_label">Hint</string>
+  <string name="hafiz_hint_first_word">Show first word</string>
   <string name="hafiz_hint_off">Hint Off</string>
-  <string name="hafiz_hint_count">Hint %1$d</string>
   <string name="hafiz_opening_words_exam_toast">Hints are off in Exam mode</string>
   <string name="hafiz_step_next_word">Next word</string>
   <string name="hafiz_step_next_ayah">Next ayah</string>
   <string name="hafiz_step_check_ayah">Check</string>
+  <string name="hafiz_step_next_page">Next page</string>
   <string name="hafiz_step_restart">Restart</string>
   <string name="hafiz_step_undo">Undo</string>
   <string name="hafiz_flag_ayah_action">Flag current ayah</string>
+  <string name="hafiz_options_show_flag_button">Show flag button</string>
+  <string name="recent_pages_khatam_badge">Khatam</string>
+  <string name="import_khatam_summary">Khatam plan (Page %1$d)</string>
   <string name="hafiz_flagged_ayah_toast">Flagged %1$s</string>
   <string name="hafiz_unflagged_ayah_toast">Unflagged %1$s</string>
   <string name="hafiz_exit_short">Exit</string>
@@ -1164,4 +1202,10 @@
   <string name="starter_pack_friday_name">Friday Sunnah: Al-Kahf</string>
   <string name="starter_pack_friday_note">Surah Al-Kahf and opening/closing 10 verses</string>
   <string name="starter_pack_library_title">Curated starter packs</string>
+  <string name="prefs_list_row_density_title">List item size</string>
+  <string-array name="list_row_density_entries">
+    <item>Compact</item>
+    <item>Standard</item>
+    <item>Comfortable</item>
+  </string-array>
 </resources>

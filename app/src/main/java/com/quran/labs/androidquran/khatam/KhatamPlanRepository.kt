@@ -239,6 +239,48 @@ class KhatamPlanRepository @Inject constructor(
     )
   }
 
+  /**
+   * Restores a Khatam plan snapshot from a personal backup, preserving the higher count of
+   * completed Khatams and avoiding overwriting an active plan with an inactive backup.
+   */
+  fun restoreFromBackup(
+    isActive: Boolean,
+    goalType: KhatamGoalType,
+    targetDays: Int,
+    fixedDailyPages: Int,
+    totalPages: Int,
+    currentPage: Int,
+    pagesCompletedInCycle: Int,
+    startedAtMillis: Long,
+    completedKhatams: Int,
+    nowMillis: Long = System.currentTimeMillis()
+  ) {
+    val base = rollOverIfNewDay(mutableState.value, nowMillis)
+    val mergedCompleted = maxOf(base.completedKhatams, completedKhatams.coerceAtLeast(0))
+    if (!isActive) {
+      if (mergedCompleted != base.completedKhatams) {
+        persistAndEmit(base.copy(completedKhatams = mergedCompleted))
+      }
+      return
+    }
+    val safeTotal = totalPages.coerceAtLeast(1)
+    val safePage = currentPage.coerceIn(1, safeTotal)
+    val safeCompleted = pagesCompletedInCycle.coerceIn(0, safeTotal)
+    persistAndEmit(
+      base.copy(
+        isActive = true,
+        goalType = goalType,
+        targetDays = targetDays.coerceIn(1, 365),
+        fixedDailyPages = fixedDailyPages.coerceIn(1, safeTotal),
+        totalPages = safeTotal,
+        currentPage = safePage,
+        pagesCompletedInCycle = safeCompleted,
+        startedAtMillis = if (startedAtMillis > 0L) startedAtMillis else nowMillis,
+        completedKhatams = mergedCompleted
+      )
+    )
+  }
+
   private fun applyGoalCheck(state: KhatamPlanState, nowMillis: Long): KhatamPlanState {
     val todayKey = dateKey(nowMillis)
     if (state.todayPagesRead >= state.dailyTargetPages(nowMillis) &&

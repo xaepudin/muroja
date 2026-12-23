@@ -54,6 +54,7 @@ import dev.zacsweers.metro.Inject
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +100,8 @@ class QuranLineByLinePresenter @Inject constructor(
 
   private var lastXOffset: Float = 0f
   private var lastYOffset: Float = 0f
+  private var lastPageWidth: Int = 0
+  private var lastPageHeight: Int = 0
   private var selectionStartSuraAyah: SuraAyah? = null
   // Per-ayah revealed word count: absent = use firstWordsCount baseline, 0 = explicitly hidden,
   // Int.MAX_VALUE = fully revealed.
@@ -146,7 +149,7 @@ class QuranLineByLinePresenter @Inject constructor(
       .launchIn(scope)
 
     readingEventPresenter.hifzConfigFlow
-      .map { listOf(it.enabled, it.perPage, it.firstWordsCount, it.scopeStart, it.scopeEnd) }
+      .map { listOf(it.enabled, it.perPage, it.scopeStart, it.scopeEnd) }
       .distinctUntilChanged()
       .onEach {
         stopHifzContinuousReveal()
@@ -216,8 +219,9 @@ class QuranLineByLinePresenter @Inject constructor(
     return combine(
       pageSelection(),
       readingBookmarksForPage(),
-      lineByLineSettings.displaySettingsFlow
-    ) { highlights, readingBookmarks, displaySettings ->
+      lineByLineSettings.displaySettingsFlow,
+      readingEventPresenter.notedAyahsFlow
+    ) { highlights, readingBookmarks, displaySettings, notedAyahs ->
       val displayText = DisplayText(
         quranPageInfo.suraName(page),
         quranPageInfo.juz(page),
@@ -241,6 +245,13 @@ class QuranLineByLinePresenter @Inject constructor(
       }
 
       val pageDetails = pageDetailsFetcher.await()
+      val notedOnPage = if (notedAyahs.isEmpty()) {
+        emptySet()
+      } else {
+        pageDetails.ayahMarkers
+          .map { SuraAyah(it.sura, it.ayah) }
+          .filterTo(LinkedHashSet()) { it in notedAyahs }
+      }
       PageInfo(
         page,
         pageProvider.pageType(),
@@ -254,7 +265,8 @@ class QuranLineByLinePresenter @Inject constructor(
         sidelines,
         targetScrollPosition,
         showSidelines,
-        quranPageInfo.skippedPagesCount()
+        quranPageInfo.skippedPagesCount(),
+        notedOnPage.toImmutableSet()
       )
     }
   }
@@ -285,6 +297,13 @@ class QuranLineByLinePresenter @Inject constructor(
   suspend fun onTap(x: Float, y: Float) {
     val config = readingEventPresenter.hifzConfigFlow.value
     if (!config.enabled) {
+      if (readingEventPresenter.ayahSelectionFlow.value is AyahSelection.None) {
+        val hitNoteAyah = findNotedMarkerAt(x, y)
+        if (hitNoteAyah != null) {
+          readingEventPresenter.onNoteIndicatorClick(hitNoteAyah)
+          return
+        }
+      }
       onClick()
       return
     }
@@ -384,13 +403,9 @@ class QuranLineByLinePresenter @Inject constructor(
     val (rightPage, leftPage) = dualPageSpread() ?: return page
     val progressMap = readingEventPresenter.hifzProgressByPageFlow.value
     val leftProgress = progressMap[leftPage]
-    val leftHasRevealed = leftProgress != null &&
-      (leftProgress.revealedAyahs > 0 || leftProgress.revealedWords > 0)
-    if (leftHasRevealed) return leftPage
+    if (leftProgress != null && leftProgress.hasExplicitReveal) return leftPage
     val rightProgress = progressMap[rightPage]
-    val rightHasRevealed = rightProgress != null &&
-      (rightProgress.revealedAyahs > 0 || rightProgress.revealedWords > 0)
-    return if (rightHasRevealed) rightPage else null
+    return if (rightProgress != null && rightProgress.hasExplicitReveal) rightPage else null
   }
 
   suspend fun onHifzSwipe(isDown: Boolean) {
@@ -434,10 +449,13 @@ class QuranLineByLinePresenter @Inject constructor(
     } else {
       val lastRevealed = ordered.lastOrNull { ayah ->
         val words = wordsByAyah[ayah]
+        val hasWordData = !words.isNullOrEmpty()
         val total = words?.size ?: 1
-        effectiveRevealedWords(ayah, total, !words.isNullOrEmpty(), config, current) > 0
+        val baseline = if (hasWordData) config.firstWordsCount.coerceIn(0, total) else 0
+        val explicit = current[ayah] ?: 0
+        explicit > baseline || (explicit > 0 && baseline >= total)
       } ?: return
-      revealedHifzWords.value = current + (lastRevealed to 0)
+      revealedHifzWords.value = current - lastRevealed
     }
   }
 
@@ -614,11 +632,12 @@ class QuranLineByLinePresenter @Inject constructor(
     config: LineHifzConfig,
     revealed: Map<SuraAyah, Int>
   ): Int {
+    val baseline = if (hasWordData) config.firstWordsCount.coerceIn(0, totalWords) else 0
     val explicit = revealed[ayah]
     if (explicit != null) {
-      return explicit.coerceIn(0, totalWords)
+      return maxOf(baseline, explicit.coerceIn(0, totalWords))
     }
-    return if (hasWordData) config.firstWordsCount.coerceIn(0, totalWords) else 0
+    return baseline
   }
 
   private suspend fun orderedPageAyahs(
@@ -650,6 +669,8 @@ class QuranLineByLinePresenter @Inject constructor(
   }
 
   fun onPagePositioned(x: Float, y: Float, width: Int, height: Int) {
+    lastPageWidth = width
+    lastPageHeight = height
     selectionHelper.setPageDimensions(width, height)
     val changeScrollY = y != lastYOffset
     lastXOffset = x
@@ -658,6 +679,33 @@ class QuranLineByLinePresenter @Inject constructor(
     if (changeScrollY) {
       applyUpdatedSelectionScrollY(y)
     }
+  }
+
+  private suspend fun findNotedMarkerAt(x: Float, y: Float): SuraAyah? {
+    val noted = readingEventPresenter.notedAyahsFlow.value
+    if (noted.isEmpty() || lastPageWidth <= 0 || lastPageHeight <= 0) return null
+    val markers = pageDetailsFetcher.await().ayahMarkers
+    val w = lastPageWidth.toFloat()
+    val h = lastPageHeight.toFloat()
+    val lineHeight = w * 174f / 1080f
+    val hitRadius = maxOf(w * 0.055f, 36f)
+    val hitRadiusSq = hitRadius * hitRadius
+    var best: SuraAyah? = null
+    var bestDistSq = hitRadiusSq
+    for (marker in markers) {
+      val ayah = SuraAyah(marker.sura, marker.ayah)
+      if (ayah !in noted) continue
+      val cx = marker.centerX * w
+      val cy = ((h - lineHeight) / 14f) * marker.lineId + marker.centerY * lineHeight
+      val dx = x - cx
+      val dy = y - cy
+      val distSq = dx * dx + dy * dy
+      if (distSq <= bestDistSq) {
+        bestDistSq = distSq
+        best = ayah
+      }
+    }
+    return best
   }
 
   suspend fun modifySelectionRange(offsetX: Float, offsetY: Float) {
@@ -886,6 +934,7 @@ class QuranLineByLinePresenter @Inject constructor(
       val coveredRects = ArrayList<AyahHighlight>()
       var revealedAyahCount = 0
       var revealedWordCount = 0
+      var hasExplicitReveal = false
       var lastProgressedAyah: SuraAyah? = null
       var firstUnrevealedAyah: SuraAyah? = null
 
@@ -908,7 +957,8 @@ class QuranLineByLinePresenter @Inject constructor(
         val explicit = (revealed[ayah] ?: 0).coerceAtMost(total)
         val effective = effectiveRevealedWords(ayah, total, hasWordData, hifzConfig, revealed)
         revealedWordCount += effective
-        if (explicit > 0) {
+        if (explicit > baseline || (explicit > 0 && baseline >= total)) {
+          hasExplicitReveal = true
           lastProgressedAyah = ayah
         }
         if (effective >= total) {
@@ -953,7 +1003,8 @@ class QuranLineByLinePresenter @Inject constructor(
           revealedAyahs = revealedAyahCount,
           totalAyahs = ordered.size,
           revealedWords = revealedWordCount,
-          activeAyah = activeAyah
+          activeAyah = activeAyah,
+          hasExplicitReveal = hasExplicitReveal
         )
       )
       if (hiddenAyahs.isEmpty()) {

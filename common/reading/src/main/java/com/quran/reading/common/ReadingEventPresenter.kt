@@ -36,6 +36,12 @@ class ReadingEventPresenter @Inject constructor(private val quranInfo: QuranInfo
   )
   private val hifzProgressByPageInternalFlow =
     MutableStateFlow<Map<Int, LineHifzProgress>>(emptyMap())
+  private val notedAyahsInternalFlow = MutableStateFlow<Set<SuraAyah>>(emptySet())
+  private val noteIndicatorClicksInternalFlow = MutableSharedFlow<SuraAyah>(
+    replay = 0,
+    extraBufferCapacity = 1,
+    onBufferOverflow = DROP_OLDEST
+  )
 
   val clicksFlow: Flow<Unit> = clicksInternalFlow.asSharedFlow()
   val quranClicksFlow: Flow<QuranId> = quranClickInternalFlow.asSharedFlow()
@@ -47,6 +53,8 @@ class ReadingEventPresenter @Inject constructor(private val quranInfo: QuranInfo
   val hifzCommandFlow: Flow<Pair<Int, LineHifzCommand>> = hifzCommandInternalFlow.asSharedFlow()
   val hifzProgressByPageFlow: StateFlow<Map<Int, LineHifzProgress>> =
     hifzProgressByPageInternalFlow.asStateFlow()
+  val notedAyahsFlow: StateFlow<Set<SuraAyah>> = notedAyahsInternalFlow.asStateFlow()
+  val noteIndicatorClicksFlow: Flow<SuraAyah> = noteIndicatorClicksInternalFlow.asSharedFlow()
 
   val isDetailsPanelOpen: Boolean
     get() = detailsPanelInternalFlow.value
@@ -139,6 +147,16 @@ class ReadingEventPresenter @Inject constructor(private val quranInfo: QuranInfo
       hifzProgressByPageInternalFlow.value = current + (progress.page to progress)
     }
   }
+
+  fun updateNotedAyahs(ayahs: Set<SuraAyah>) {
+    if (notedAyahsInternalFlow.value != ayahs) {
+      notedAyahsInternalFlow.value = ayahs
+    }
+  }
+
+  fun onNoteIndicatorClick(ayah: SuraAyah) {
+    noteIndicatorClicksInternalFlow.tryEmit(ayah)
+  }
 }
 
 data class LineHifzConfig(
@@ -161,7 +179,8 @@ data class LineHifzProgress(
   val revealedAyahs: Int,
   val totalAyahs: Int,
   val revealedWords: Int,
-  val activeAyah: SuraAyah? = null
+  val activeAyah: SuraAyah? = null,
+  val hasExplicitReveal: Boolean = revealedAyahs > 0 || revealedWords > 0
 )
 
 enum class LineHifzCommand {

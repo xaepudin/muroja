@@ -9,7 +9,8 @@ data class BackupCollection(
   val entries: List<BackupCollectionEntry> = emptyList(),
   val note: String = "",
   val color: String = "",
-  val showOnPage: Boolean = false
+  val showOnPage: Boolean = false,
+  val pinned: Boolean = false
 )
 
 @JsonClass(generateAdapter = true)
@@ -48,7 +49,8 @@ data class BackupHifzEntry(
   val lastReviewedAt: Long = 0L,
   val nextReviewAt: Long = 0L,
   val createdAt: Long = 0L,
-  val note: String = ""
+  val note: String = "",
+  val dailyGoalPages: Double = 0.0
 )
 
 @JsonClass(generateAdapter = true)
@@ -61,4 +63,17 @@ data class BackupAyahNote(
   val body: String,
   val createdAt: Long = 0L,
   val updatedAt: Long = 0L
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupKhatamPlan(
+  val isActive: Boolean = false,
+  val goalType: String = "days",
+  val targetDays: Int = 30,
+  val fixedDailyPages: Int = 20,
+  val totalPages: Int = 604,
+  val currentPage: Int = 1,
+  val pagesCompletedInCycle: Int = 0,
+  val startedAtMillis: Long = 0L,
+  val completedKhatams: Int = 0
 )

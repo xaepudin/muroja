@@ -20,6 +20,7 @@ import com.quran.data.core.QuranInfo
 import com.quran.labs.androidquran.QuranApplication
 import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.data.Constants
+import com.quran.labs.androidquran.data.ListRowDensity
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.data.QuranFileConstants
 import com.quran.labs.androidquran.presenter.data.JuzListPresenter
@@ -27,6 +28,7 @@ import com.quran.labs.androidquran.ui.QuranActivity
 import com.quran.labs.androidquran.ui.helpers.QuranListAdapter
 import com.quran.labs.androidquran.ui.helpers.QuranRow
 import com.quran.labs.androidquran.ui.helpers.QuranRow.Builder
+import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.labs.androidquran.util.QuranUtils
 import com.quran.labs.androidquran.view.JuzView
 import dev.zacsweers.metro.Inject
@@ -50,6 +52,9 @@ class JuzListFragment : Fragment() {
 
   @Inject
   lateinit var juzListPresenter: JuzListPresenter
+
+  @Inject
+  lateinit var quranSettings: QuranSettings
 
   override fun onCreateView(
     inflater: LayoutInflater,
@@ -121,6 +126,7 @@ class JuzListFragment : Fragment() {
   }
 
   override fun onResume() {
+    adapter?.rowDensity = ListRowDensity.fromKey(quranSettings.listRowDensity)
     if (QuranUtils.isRtl()) {
       updateScrollBarPositionHoneycomb()
     }

@@ -34,6 +34,7 @@ import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.data.Constants
 import com.quran.labs.androidquran.data.Constants.JUZ2_COUNT
 import com.quran.labs.androidquran.data.Constants.SURAS_COUNT
+import com.quran.labs.androidquran.data.ListRowDensity
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.khatam.KhatamPlanRepository
 import com.quran.labs.androidquran.ui.QuranActivity
@@ -108,6 +109,8 @@ class SuraListFragment : Fragment(), QuranTouchListener {
       QuranTheme {
         KhatamPlanSection(
           repository = khatamPlanRepository,
+          quranInfo = quranInfo,
+          quranDisplayData = quranDisplayData,
           totalPages = numberOfPages.coerceAtLeast(1),
           latestReadingPage = { latestReadingPageCache },
           onContinueReading = { page ->
@@ -222,6 +225,8 @@ class SuraListFragment : Fragment(), QuranTouchListener {
 
   override fun onResume() {
     super.onResume()
+    (recyclerView.adapter as? QuranListAdapter)?.rowDensity =
+      ListRowDensity.fromKey(quranSettings.listRowDensity)
     updateKhatamPlanVisibility()
     if (quranSettings.isShowKhatamPlan) {
       khatamPlanRepository.currentState()

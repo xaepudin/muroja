@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
@@ -94,7 +96,32 @@ fun QuranPage(
 
   val ratio = (pageContentType as PageContentType.Line).ratio
   val allowLinesToOverlap = pageContentType.allowOverlapOfLines
-  Box(modifier = mod.fillMaxSize()) {
+  val haptic = LocalHapticFeedback.current
+  val currentOnHifzSwipe by rememberUpdatedState(onHifzSwipe)
+  val hifzSwipeModifier = if (isHifzSwipeEnabled && !isScrollable) {
+    Modifier.pointerInput(Unit) {
+      val minSwipePx = 48.dp.toPx()
+      var totalDragY = 0f
+      detectVerticalDragGestures(
+        onDragStart = { totalDragY = 0f },
+        onDragCancel = { totalDragY = 0f },
+        onDragEnd = {
+          if (abs(totalDragY) >= minSwipePx) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            currentOnHifzSwipe(totalDragY > 0f)
+          }
+          totalDragY = 0f
+        }
+      ) { change, dragAmount ->
+        change.consume()
+        totalDragY += dragAmount
+      }
+    }
+  } else {
+    Modifier
+  }
+
+  Box(modifier = mod.fillMaxSize().then(hifzSwipeModifier)) {
     QuranPageLayout(
       pageInfo.page,
       isScrollable = isScrollable,
@@ -173,35 +200,10 @@ fun QuranPage(
           Modifier
         }
 
-        val haptic = LocalHapticFeedback.current
-        val hifzSwipeModifier = if (isHifzSwipeEnabled && !isScrollable) {
-          Modifier.pointerInput(Unit) {
-            val minSwipePx = 48.dp.toPx()
-            var totalDragY = 0f
-            detectVerticalDragGestures(
-              onDragStart = { totalDragY = 0f },
-              onDragCancel = { totalDragY = 0f },
-              onDragEnd = {
-                if (abs(totalDragY) >= minSwipePx) {
-                  haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  onHifzSwipe(totalDragY > 0f)
-                }
-                totalDragY = 0f
-              }
-            ) { change, dragAmount ->
-              change.consume()
-              totalDragY += dragAmount
-            }
-          }
-        } else {
-          Modifier
-        }
-
         QuranLineLayout(
           lineHeightWidthRatio = ratio,
           allowLinesToOverlap = allowLinesToOverlap,
           modifier = hifzMaskModifier
-            .then(hifzSwipeModifier)
             .pointerInput(Unit) {
               detectTapGestures(
                 onTap = { offset -> onTap(offset.x, offset.y) }
