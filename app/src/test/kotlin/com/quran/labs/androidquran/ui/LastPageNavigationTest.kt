@@ -71,7 +71,7 @@ class LastPageNavigationTest {
 
       val reader = RecentPagePresenter(tracker, "madani")
       reader.onJump(50)
-      home.onOptionsItemSelected(RoboMenuItem(R.id.last_page))
+      home.jumpToLastPage()
       assertOpensPage(home, 50)
       reader.unbind()
       scheduler.runCurrent()
@@ -84,7 +84,7 @@ class LastPageNavigationTest {
       suras.assertShowsRow(suras.quranInfo.getSuraOnPage(200) + juz - 1)
       juzs.assertShowsRow((juz - 1) * 9)
 
-      home.onOptionsItemSelected(RoboMenuItem(R.id.last_page))
+      home.jumpToLastPage()
       assertOpensPage(home, 200)
       val shortcut = Intent(home, QuranActivity::class.java).setAction(ShortcutsActivity.ACTION_JUMP_TO_LATEST)
       Robolectric.buildActivity(QuranActivity::class.java, shortcut).use {
@@ -94,7 +94,7 @@ class LastPageNavigationTest {
       }
 
       dao.setRecentPages(emptyList())
-      home.onOptionsItemSelected(RoboMenuItem(R.id.last_page))
+      home.jumpToLastPage()
       assertOpensPage(home, 1)
       shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
       suras.assertShowsRow(0)

@@ -5,6 +5,7 @@ import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.quran.data.dao.BookmarkSortOrder
 import com.quran.data.dao.BookmarksDao
 import com.quran.data.dao.HighlightsDao
+import com.quran.data.dao.NotesDao
 import com.quran.data.dao.ReadingBookmarksDao
 import com.quran.data.dao.RecentPagesDao
 import com.quran.data.model.SuraAyah
@@ -26,6 +27,7 @@ import com.quran.labs.androidquran.dao.bookmark.BookmarkRowData.BookmarkItem
 import com.quran.labs.androidquran.dao.bookmark.BookmarkRowData.HighlightColorItem
 import com.quran.labs.androidquran.dao.bookmark.BookmarkRowData.HighlightedAyahItem
 import com.quran.labs.androidquran.dao.bookmark.BookmarkRowData.HighlightsHeader
+import com.quran.labs.androidquran.dao.bookmark.BookmarkRowData.NotesHeader
 import com.quran.labs.androidquran.dao.bookmark.BookmarkRowData.ReadingBookmarkHeader
 import com.quran.labs.androidquran.dao.bookmark.BookmarkRowData.ReadingBookmarkItem
 import com.quran.labs.androidquran.dao.bookmark.BookmarkRowData.RecentPageHeader
@@ -50,6 +52,8 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retry
@@ -68,6 +72,7 @@ class BookmarkPresenter @Inject internal constructor(
   private val recentPagesDao: RecentPagesDao,
   private val readingBookmarksDao: ReadingBookmarksDao,
   private val highlightsDao: HighlightsDao,
+  private val notesDao: NotesDao,
   private val quranSettings: QuranSettings,
   private val arabicDatabaseUtils: Provider<ArabicDatabaseUtils>,
 ) : Presenter<BookmarkView> {
@@ -84,6 +89,8 @@ class BookmarkPresenter @Inject internal constructor(
   private var isReadingBookmarksCollapsed: Boolean = quranSettings.areReadingBookmarksCollapsed()
   private var isTagsCollapsed: Boolean = quranSettings.areTagsCollapsed()
   private var showTagsSection = false
+  // null until the notes have loaded
+  private var noteCount: Int? = null
 
   private var cachedData: BookmarkRawResult? = null
   private var fragment: BookmarkView? = null
@@ -99,6 +106,19 @@ class BookmarkPresenter @Inject internal constructor(
     retry(1)
       .catch { Timber.e(it, "Error observing %s changes", source) }
       .onEach { requestData(false) }
+      .launchIn(presenterScope)
+  }
+
+  private fun observeNotes() {
+    flow { emitAll(notesDao.notesFlow()) }
+      .retry(1)
+      .catch { Timber.e("Error observing note changes") }
+      .onEach { notes ->
+        if (noteCount != notes.size) {
+          noteCount = notes.size
+          requestData(false)
+        }
+      }
       .launchIn(presenterScope)
   }
 
@@ -555,9 +575,10 @@ class BookmarkPresenter @Inject internal constructor(
       getSortedRowData(data.bookmarks, highlights, sortOrder)
     }
 
-    return if (rows.isEmpty() && bookmarkRows.isEmpty() && highlights.isEmpty()) {
+    return if (rows.isEmpty() && bookmarkRows.isEmpty() && highlights.isEmpty() && (noteCount ?: 0) == 0) {
       mutableListOf()
     } else {
+      rows.add(NotesHeader(noteCount))
       rows.addAll(getHighlightRowData(highlights))
       rows.addAll(bookmarkRows)
       if (showTagsSection && data.tags.isNotEmpty()) {
@@ -681,6 +702,7 @@ class BookmarkPresenter @Inject internal constructor(
     recentPagesDao.recentPagesFlow().observeChanges("recent page")
     readingBookmarksDao.readingBookmarksFlow().observeChanges("reading bookmark")
     highlightsDao.highlightsFlow().observeChanges("highlight")
+    observeNotes()
     requestData(false)
   }
 

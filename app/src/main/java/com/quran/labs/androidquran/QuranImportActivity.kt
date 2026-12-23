@@ -77,8 +77,23 @@ class QuranImportActivity : AppCompatActivity(), ActivityCompat.OnRequestPermiss
         collectionCount
       )
     }
-    val dialogMessage = if (bookmarkData.ayahNotes.isNotEmpty()) {
-      "$baseMessage\n${resources.getQuantityString(R.plurals.notes_import_summary, bookmarkData.ayahNotes.size, bookmarkData.ayahNotes.size)}"
+    val extraLines = buildList {
+      if (bookmarkData.ayahNotes.isNotEmpty()) {
+        add(
+          resources.getQuantityString(
+            R.plurals.notes_import_summary,
+            bookmarkData.ayahNotes.size,
+            bookmarkData.ayahNotes.size
+          )
+        )
+      }
+      val khatam = bookmarkData.khatamPlan
+      if (khatam != null && khatam.isActive) {
+        add(getString(R.string.import_khatam_summary, khatam.currentPage))
+      }
+    }
+    val dialogMessage = if (extraLines.isNotEmpty()) {
+      "$baseMessage\n${extraLines.joinToString("\n")}"
     } else {
       baseMessage
     }

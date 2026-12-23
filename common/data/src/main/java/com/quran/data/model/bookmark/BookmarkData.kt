@@ -12,7 +12,8 @@ data class BookmarkData @JvmOverloads constructor(
   val collections: List<BackupCollection> = emptyList(),
   val memorizedPages: List<BackupHifzPage> = emptyList(),
   val hifzEntries: List<BackupHifzEntry> = emptyList(),
-  val ayahNotes: List<BackupAyahNote> = emptyList()
+  val ayahNotes: List<BackupAyahNote> = emptyList(),
+  val khatamPlan: BackupKhatamPlan? = null
 ) {
 
   fun getCommaSeparatedNames() =

@@ -26,6 +26,10 @@ open class QuranImagePageLayout(context: Context) : QuranPageLayout(context) {
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
   private var longPressPoint: PointF? = null
   private var isDragging = false
+  private var swipeDownX = 0f
+  private var swipeDownY = 0f
+  private var trackingSwipe = false
+  private var flingHandled = false
 
   init {
     this.initialize()
@@ -63,14 +67,46 @@ open class QuranImagePageLayout(context: Context) : QuranPageLayout(context) {
     super.setPageController(controller, pageNumber, skips)
     val gestureDetector = GestureDetector(context, PageGestureDetector())
     val gestureListener = OnTouchListener { _, event ->
+      val wasLongPressing = longPressPoint != null
       when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          swipeDownX = event.x
+          swipeDownY = event.y
+          trackingSwipe = true
+          flingHandled = false
+        }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           imageView.stopHafizContinuousReveal()
           imageView.stopHafizPeek()
         }
       }
       handleLongPressDrag(event)
-      gestureDetector.onTouchEvent(event)
+      val handled = gestureDetector.onTouchEvent(event)
+      if (event.actionMasked == MotionEvent.ACTION_UP &&
+        imageView.isHafizModeEnabled &&
+        trackingSwipe &&
+        !flingHandled &&
+        !wasLongPressing &&
+        longPressPoint == null
+      ) {
+        val deltaY = event.y - swipeDownY
+        val deltaX = event.x - swipeDownX
+        val minSwipePx = SWIPE_MIN_DISTANCE_DP * resources.displayMetrics.density
+        if (abs(deltaY) > abs(deltaX) && abs(deltaY) >= minSwipePx) {
+          val eventType = if (deltaY > 0f) {
+            AyahSelectedListener.EventType.SWIPE_DOWN
+          } else {
+            AyahSelectedListener.EventType.SWIPE_UP
+          }
+          pageController.handleTouchEvent(event, eventType, pageNumber)
+        }
+      }
+      if (event.actionMasked == MotionEvent.ACTION_UP ||
+        event.actionMasked == MotionEvent.ACTION_CANCEL
+      ) {
+        trackingSwipe = false
+      }
+      handled
     }
     imageView.setOnTouchListener(gestureListener)
     imageView.isClickable = true
@@ -151,6 +187,7 @@ open class QuranImagePageLayout(context: Context) : QuranPageLayout(context) {
       } else {
         AyahSelectedListener.EventType.SWIPE_UP
       }
+      flingHandled = true
       return pageController.handleTouchEvent(e2, eventType, pageNumber)
     }
   }

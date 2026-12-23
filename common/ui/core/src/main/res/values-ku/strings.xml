@@ -11,6 +11,14 @@
   <string name="highlight_color_yellow">زەرد</string>
   <string name="highlight_color_green">سەوز</string>
   <string name="highlight_color_blue">شین</string>
+  <string name="highlight_color_pink">پەمەیی</string>
   <string name="highlight_color_purple">مۆر</string>
+  <string name="reading_bookmark_teal">شینی سەوزباو</string>
+  <string name="reading_bookmark_orange">پرتەقاڵی</string>
   <string name="reading_bookmark_red">سوور</string>
+  <string name="ayah_note">تێبینی</string>
+  <plurals name="ayah_notes">
+    <item quantity="one">%d تێبینی</item>
+    <item quantity="other">%d تێبینی</item>
+  </plurals>
 </resources>

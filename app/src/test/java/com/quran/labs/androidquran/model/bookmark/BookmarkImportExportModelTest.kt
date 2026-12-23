@@ -2,7 +2,6 @@ package com.quran.labs.androidquran.model.bookmark
 
 import android.content.Context
 import android.net.Uri
-import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.quran.data.core.QuranInfo
@@ -25,7 +24,10 @@ import com.quran.labs.androidquran.fakes.FakePageProvider
 import com.quran.labs.androidquran.fakes.FakeReadingBookmarksDao
 import com.quran.labs.androidquran.fakes.FakeRecentPagesDao
 import com.quran.labs.androidquran.pages.data.madani.MadaniDataSource
+import com.quran.labs.androidquran.test.helpers.clearFileProviderCache
 import com.quran.labs.test.FakeSettings
+import com.quran.labs.androidquran.khatam.KhatamGoalType
+import com.quran.labs.androidquran.khatam.KhatamPlanRepository
 import com.quran.mobile.bookmark.importdata.BookmarkBackupImportNormalizer
 import com.quran.mobile.bookmark.importdata.MobileSyncImportData
 import com.quran.mobile.bookmark.importdata.MobileSyncImportReadingBookmark
@@ -79,6 +81,7 @@ class BookmarkImportExportModelTest {
   private lateinit var hifzProgressDao: HifzProgressDao
   private lateinit var hifzEntryDao: HifzEntryDao
   private lateinit var ayahNoteDao: AyahNoteDao
+  private lateinit var khatamPlanRepository: KhatamPlanRepository
   private lateinit var bookmarkImportExportModel: BookmarkImportExportModel
 
   @Before
@@ -99,6 +102,8 @@ class BookmarkImportExportModelTest {
     hifzProgressDao = HifzProgressDao(collectionsDb)
     hifzEntryDao = HifzEntryDao(collectionsDb)
     ayahNoteDao = AyahNoteDao(collectionsDb)
+    khatamPlanRepository = KhatamPlanRepository(context)
+    khatamPlanRepository.clearPlan()
     clearFileProviderCache()
     val pageMapper = ReadingBookmarkPageMapper(
       settings = settings,
@@ -120,7 +125,8 @@ class BookmarkImportExportModelTest {
       collectionDao,
       hifzProgressDao,
       hifzEntryDao,
-      ayahNoteDao
+      ayahNoteDao,
+      khatamPlanRepository
     )
   }
 
@@ -128,26 +134,6 @@ class BookmarkImportExportModelTest {
   fun tearDown() {
     collectionDriver.close()
   }
-
-  /**
-   * FileProvider caches path strategies in a static map keyed by authority. When Robolectric
-   * runs multiple export tests in sequence, each test gets a different external-files temp
-   * directory, but the cached strategy still points to the first test's directory. Clearing
-   * the cache before each test forces FileProvider to re-initialize with the current directory.
-   */
-  private fun clearFileProviderCache() {
-    try {
-      val cacheField = FileProvider::class.java.getDeclaredField("sCache")
-      cacheField.isAccessible = true
-      @Suppress("UNCHECKED_CAST")
-      val cache = cacheField.get(null) as? MutableMap<*, *>
-      cache?.clear()
-    } catch (_: Exception) {
-      // If the field is renamed in a future AndroidX version the tests will still run;
-      // they may fail for a different reason, at which point this helper needs updating.
-    }
-  }
-
   @Test
   fun testReadBookmarks() {
     val buffer = Buffer().writeUtf8(TAGS_JSON)
@@ -825,6 +811,48 @@ class BookmarkImportExportModelTest {
     assertThat(runBlocking { collectionDao.collections() }).hasSize(2)
   }
 
+  @Test
+  fun testExportAndImportKhatamPlanAndPinnedCollection() {
+    runBlocking {
+      collectionDao.createCollection(
+        name = "Morning Adhkar",
+        note = "Daily",
+        color = null,
+        showOnPage = false,
+        pinned = true
+      )
+    }
+    khatamPlanRepository.savePlan(
+      goalType = KhatamGoalType.FINISH_IN_DAYS,
+      targetDays = 30,
+      fixedDailyPages = 20,
+      startPage = 204,
+      totalPages = 604,
+      resetProgress = true
+    )
+
+    val exportObserver = TestObserver<Uri>()
+    bookmarkImportExportModel.exportBookmarksObservable().subscribe(exportObserver)
+    BaseTestExtension.awaitTerminalEvent(exportObserver)
+    exportObserver.assertNoErrors()
+
+    val exported = BookmarkJsonModel().fromJson(backupFile().source().buffer())
+    assertThat(exported.khatamPlan).isNotNull()
+    assertThat(exported.khatamPlan!!.isActive).isTrue()
+    assertThat(exported.khatamPlan!!.currentPage).isEqualTo(204)
+    assertThat(exported.collections.first { it.name == "Morning Adhkar" }.pinned).isTrue()
+
+    khatamPlanRepository.clearPlan()
+    assertThat(khatamPlanRepository.currentState().isActive).isFalse()
+
+    importData(exported)
+
+    val restored = khatamPlanRepository.currentState()
+    assertThat(restored.isActive).isTrue()
+    assertThat(restored.currentPage).isEqualTo(204)
+    assertThat(restored.targetDays).isEqualTo(30)
+  }
+
   private fun importData(data: BookmarkData) {
     val testObserver = TestObserver<Boolean>()
     bookmarkImportExportModel.importBookmarksObservable(data)
@@ -839,10 +867,10 @@ class BookmarkImportExportModelTest {
   private fun importedData(): MobileSyncImportData = requireNotNull(mobileSyncImporter.importedData)
 
   private fun backupFile(): File =
-    File(File(context.getExternalFilesDir(null), "backups"), "quran_android.backup")
+    File(File(context.getExternalFilesDir(null), "backups"), "muroja_backup.json")
 
   private fun csvBackupFile(): File =
-    File(File(context.getExternalFilesDir(null), "backups"), "quran_android.backup.csv")
+    File(File(context.getExternalFilesDir(null), "backups"), "muroja_backup.json.csv")
 
   private class FakeMobileSyncImporter : MobileSyncImporter {
     var importedData: MobileSyncImportData? = null

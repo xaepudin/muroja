@@ -9,17 +9,19 @@ import com.quran.page.common.data.AyahCoordinates
 import com.quran.page.common.data.coordinates.GlyphCoords
 
 /** Live reveal progress for the current mushaf page(s) while Hifz mode is active. */
-data class HafizPageProgress(
+data class HafizPageProgress @JvmOverloads constructor(
   val revealedAyahs: Int,
   val totalAyahs: Int,
   val revealedWords: Int,
-  val totalWords: Int
+  val totalWords: Int,
+  val hasExplicitReveal: Boolean = revealedAyahs > 0 || revealedWords > 0
 ) {
   operator fun plus(other: HafizPageProgress): HafizPageProgress = HafizPageProgress(
     revealedAyahs = revealedAyahs + other.revealedAyahs,
     totalAyahs = totalAyahs + other.totalAyahs,
     revealedWords = revealedWords + other.revealedWords,
-    totalWords = totalWords + other.totalWords
+    totalWords = totalWords + other.totalWords,
+    hasExplicitReveal = hasExplicitReveal || other.hasExplicitReveal
   )
 
   companion object {
@@ -52,8 +54,34 @@ data class HafizPageProgress(
     ): Int? {
       return visiblePages.lastOrNull { page ->
         val progress = progressByPage[page]
-        progress != null && (progress.revealedAyahs > 0 || progress.revealedWords > 0)
+        progress != null && progress.hasExplicitReveal
       }
+    }
+
+    /**
+     * Computes the cumulative `(revealedAyahs, totalAyahs)` across a multi-page Hifz scope
+     * (e.g., Surah Al-Mulk 30 ayahs or Juz 30 564 ayahs) from the current visible page progress.
+     */
+    fun resolveScopedDisplayCounts(
+      pageRevealedAyahs: Int,
+      pageTotalAyahs: Int,
+      scopeTotalAyahs: Int,
+      scopeStartPage: Int,
+      scopeEndPage: Int,
+      firstVisiblePage: Int,
+      lastVisiblePage: Int,
+      earlierTargetAyahsEstimate: Int
+    ): Pair<Int, Int> {
+      if (scopeTotalAyahs <= 0 || scopeEndPage <= scopeStartPage) {
+        return pageRevealedAyahs to pageTotalAyahs
+      }
+      val earlierRevealed = when {
+        firstVisiblePage <= scopeStartPage -> 0
+        lastVisiblePage >= scopeEndPage -> (scopeTotalAyahs - pageTotalAyahs).coerceAtLeast(0)
+        else -> earlierTargetAyahsEstimate.coerceIn(0, (scopeTotalAyahs - pageTotalAyahs).coerceAtLeast(0))
+      }
+      val cumulativeRevealed = (earlierRevealed + pageRevealedAyahs).coerceIn(0, scopeTotalAyahs)
+      return cumulativeRevealed to scopeTotalAyahs
     }
   }
 }

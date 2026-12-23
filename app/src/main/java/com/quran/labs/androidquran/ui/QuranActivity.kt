@@ -43,6 +43,7 @@ import com.quran.labs.androidquran.ayahsearch.AyahSearchActivity
 import com.quran.labs.androidquran.data.Constants
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.feature.reading.model.LatestPageTracker
+import com.quran.labs.androidquran.khatam.KhatamPlanRepository
 import com.quran.labs.androidquran.model.bookmark.LegacyBookmarksMigrator
 import com.quran.labs.androidquran.model.collection.UnifiedCollectionMigrator
 import com.quran.labs.androidquran.presenter.data.QuranIndexEventLogger
@@ -120,6 +121,8 @@ class QuranActivity : AppCompatActivity(),
   lateinit var latestPageTracker: LatestPageTracker
   @Inject
   lateinit var recentPagesDao: RecentPagesDao
+  @Inject
+  lateinit var khatamPlanRepository: KhatamPlanRepository
   @Inject
   lateinit var translationManagerPresenter: TranslationManagerPresenter
   @Inject
@@ -391,16 +394,18 @@ class QuranActivity : AppCompatActivity(),
       R.id.settings -> {
         startActivity(Intent(this, QuranPreferenceActivity::class.java))
       }
-      R.id.last_page -> {
-        jumpToLastPage()
-      }
       R.id.recent_pages -> {
+        val khatamPage = khatamPlanRepository.currentState()
+          .takeIf { it.isActive }
+          ?.nextPageToRead
         RecentPagesDialog.show(
           activity = this,
           recentPagesDao = recentPagesDao,
           quranInfo = quranInfo,
           quranDisplayData = quranDisplayData,
-          onPageSelected = { page -> jumpTo(page) }
+          khatamPage = khatamPage,
+          onPageSelected = { page -> jumpTo(page) },
+          onKhatamSelected = { page -> jumpToKhatam(page) }
         )
       }
       R.id.search -> {
@@ -477,7 +482,7 @@ class QuranActivity : AppCompatActivity(),
     super.onSaveInstanceState(outState)
   }
 
-  private fun jumpToLastPage(enableHifzMode: Boolean = false) {
+  internal fun jumpToLastPage(enableHifzMode: Boolean = false) {
     lifecycleScope.launch {
       val recentPage = latestPageFlow.first()
       val targetPage = if (recentPage == Constants.NO_PAGE) 1 else recentPage

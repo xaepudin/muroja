@@ -67,4 +67,26 @@ class AyahNoteDaoTest {
     dao.importNotes(sample)
     assertThat(dao.notes()).hasSize(2)
   }
+
+  @Test
+  fun `addNote enforces single note per ayah range by updating existing`() = runTest {
+    val firstId = dao.addNote(
+      start = SuraAyah(1, 1),
+      end = SuraAyah(1, 1),
+      title = "Opening",
+      body = "First draft",
+      nowMillis = 100L
+    )
+    val secondId = dao.addNote(
+      start = SuraAyah(1, 1),
+      end = SuraAyah(1, 1),
+      title = "Opening",
+      body = "Updated reflection",
+      nowMillis = 200L
+    )
+
+    assertThat(secondId).isEqualTo(firstId)
+    assertThat(dao.notes()).hasSize(1)
+    assertThat(dao.notes().single().body).isEqualTo("Updated reflection")
+  }
 }

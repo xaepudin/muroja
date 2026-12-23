@@ -63,7 +63,8 @@ object RecentPagesDialog {
     val localizedPage: String,
     val suraName: String,
     val pageAndJuz: String,
-    val relativeTime: String
+    val relativeTime: String,
+    val isKhatam: Boolean = false
   )
 
   fun show(
@@ -71,7 +72,9 @@ object RecentPagesDialog {
     recentPagesDao: RecentPagesDao,
     quranInfo: QuranInfo,
     quranDisplayData: QuranDisplayData,
-    onPageSelected: (Int) -> Unit
+    khatamPage: Int? = null,
+    onPageSelected: (Int) -> Unit,
+    onKhatamSelected: (Int) -> Unit = onPageSelected
   ) {
     activity.lifecycleScope.launch {
       val recents = recentPagesDao.recentPages()
@@ -102,7 +105,29 @@ object RecentPagesDialog {
           localizedPage = QuranUtils.getLocalizedNumber(recent.page),
           suraName = suraName,
           pageAndJuz = pageDesc,
-          relativeTime = timeText
+          relativeTime = timeText,
+          isKhatam = khatamPage != null && recent.page == khatamPage
+        )
+      }.toMutableList()
+
+      if (khatamPage != null && items.none { it.isKhatam }) {
+        val suraName = quranDisplayData.getSuraNameFromPage(activity, khatamPage, true)
+        val juz = quranInfo.getJuzFromPage(khatamPage)
+        val pageDesc = activity.getString(
+          R.string.page_description,
+          QuranUtils.getLocalizedNumber(khatamPage),
+          QuranUtils.getLocalizedNumber(juz)
+        )
+        items.add(
+          0,
+          RecentPageItem(
+            page = khatamPage,
+            localizedPage = QuranUtils.getLocalizedNumber(khatamPage),
+            suraName = suraName,
+            pageAndJuz = pageDesc,
+            relativeTime = "",
+            isKhatam = true
+          )
         )
       }
 
@@ -113,9 +138,13 @@ object RecentPagesDialog {
           QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
             RecentPagesSheetContent(
               items = items,
-              onSelectPage = { page ->
+              onSelectItem = { item ->
                 dialog.dismiss()
-                onPageSelected(page)
+                if (item.isKhatam) {
+                  onKhatamSelected(item.page)
+                } else {
+                  onPageSelected(item.page)
+                }
               },
               onClose = { dialog.dismiss() }
             )
@@ -140,9 +169,15 @@ object RecentPagesDialog {
   @Composable
   private fun RecentPagesSheetContent(
     items: List<RecentPageItem>,
-    onSelectPage: (Int) -> Unit,
+    onSelectItem: (RecentPageItem) -> Unit,
     onClose: () -> Unit
   ) {
+    val isDark = isSystemInDarkTheme()
+    val khatamAccent = if (isDark) {
+      androidx.compose.ui.graphics.Color(0xFFE4A84B)
+    } else {
+      androidx.compose.ui.graphics.Color(0xFFC47F1B)
+    }
     Surface(
       shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
       color = MaterialTheme.colorScheme.surface,
@@ -247,7 +282,7 @@ object RecentPagesDialog {
                 modifier = Modifier
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(14.dp))
-                  .clickable { onSelectPage(item.page) }
+                  .clickable { onSelectItem(item) }
               ) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
@@ -293,7 +328,21 @@ object RecentPagesDialog {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                       )
-                      if (isLatest) {
+                      if (item.isKhatam) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                          shape = RoundedCornerShape(8.dp),
+                          color = khatamAccent.copy(alpha = 0.16f)
+                        ) {
+                          Text(
+                            text = stringResource(R.string.recent_pages_khatam_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = khatamAccent,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                          )
+                        }
+                      } else if (isLatest) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
                           shape = RoundedCornerShape(8.dp),

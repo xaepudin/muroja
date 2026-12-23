@@ -68,17 +68,35 @@ class AyahNoteDao @Inject constructor(
     val orderedStart = minOf(start, end)
     val orderedEnd = maxOf(start, end)
     queries.transactionWithResult {
-      queries.insertNote(
-        start_sura = orderedStart.sura.toLong(),
-        start_ayah = orderedStart.ayah.toLong(),
-        end_sura = orderedEnd.sura.toLong(),
-        end_ayah = orderedEnd.ayah.toLong(),
-        title = cleanTitle,
-        body = cleanBody,
-        created_at = nowMillis,
-        updated_at = nowMillis
-      )
-      queries.lastInsertedNoteId().executeAsOne()
+      val existing = queries.notesForAyah(orderedStart.sura.toLong(), orderedStart.ayah.toLong())
+        .executeAsList()
+        .firstOrNull {
+          it.start_sura.toInt() == orderedStart.sura &&
+            it.start_ayah.toInt() == orderedStart.ayah &&
+            it.end_sura.toInt() == orderedEnd.sura &&
+            it.end_ayah.toInt() == orderedEnd.ayah
+        }
+      if (existing != null) {
+        queries.updateNote(
+          title = cleanTitle,
+          body = cleanBody,
+          updated_at = nowMillis,
+          _id = existing._id
+        )
+        existing._id
+      } else {
+        queries.insertNote(
+          start_sura = orderedStart.sura.toLong(),
+          start_ayah = orderedStart.ayah.toLong(),
+          end_sura = orderedEnd.sura.toLong(),
+          end_ayah = orderedEnd.ayah.toLong(),
+          title = cleanTitle,
+          body = cleanBody,
+          created_at = nowMillis,
+          updated_at = nowMillis
+        )
+        queries.lastInsertedNoteId().executeAsOne()
+      }
     }
   }
 

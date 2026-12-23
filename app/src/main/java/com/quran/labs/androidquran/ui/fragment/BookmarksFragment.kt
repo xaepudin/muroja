@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +80,7 @@ import com.quran.labs.androidquran.common.ui.core.HighlightColors
 import com.quran.labs.androidquran.common.ui.core.QuranIcons
 import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.dao.bookmark.BookmarkRawResult
+import com.quran.labs.androidquran.data.ListRowDensity
 import com.quran.labs.androidquran.model.bookmark.LegacyBookmarksMigrator
 import com.quran.labs.androidquran.model.collection.StarterPacks
 import com.quran.labs.androidquran.model.collection.UnifiedCollectionMigrator
@@ -118,6 +120,7 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
 
   private val readingBookmarkRowsState = mutableStateOf<List<QuranRow>>(emptyList())
   private val oldPageBookmarksState = mutableStateOf<Tag?>(null)
+  private val rowDensityState = mutableStateOf(ListRowDensity.STANDARD)
 
   @Inject lateinit var bookmarkPresenter: BookmarkPresenter
   @Inject lateinit var bookmarksContextualModePresenter: BookmarksContextualModePresenter
@@ -134,7 +137,13 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
   override fun onAttach(context: Context) {
     super.onAttach(context)
     (context.applicationContext as QuranApplication).applicationComponent.inject(this)
+    rowDensityState.value = ListRowDensity.fromKey(quranSettings.listRowDensity)
     setHasOptionsMenu(true)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    rowDensityState.value = ListRowDensity.fromKey(quranSettings.listRowDensity)
   }
 
   override fun onCreateView(
@@ -197,6 +206,7 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
     val tadabburNoteCount by ayahNoteDao.noteCountFlow().collectAsState(initial = 0)
     val readingBookmarks = readingBookmarkRowsState.value
     val oldPageTag = oldPageBookmarksState.value
+    val rowDensity = rowDensityState.value
     val migrationFailure by legacyBookmarksMigrator.failure.collectAsState()
     val migrationRetrying by legacyBookmarksMigrator.isRetrying.collectAsState()
 
@@ -388,7 +398,73 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
           }
         }
 
-        // 3. My Library (All Collections) or Clean Empty State
+        // 3. Tadabbur Notes Card
+        item(key = "tadabbur_notes_card") {
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(16.dp))
+              .clickable(role = Role.Button) {
+                startActivity(AyahNotesActivity.intent(context))
+              }
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
+                .padding(
+                  horizontal = 14.dp,
+                  vertical = rowDensity.composeVerticalPaddingDp.dp
+                ),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(rowDensity.badgeSizeDp.dp)
+                  .clip(CircleShape)
+                  .background(amber.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+              ) {
+                Icon(
+                  imageVector = QuranIcons.Notes,
+                  contentDescription = null,
+                  tint = amber,
+                  modifier = Modifier.size(18.dp)
+                )
+              }
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+              ) {
+                Text(
+                  text = stringResource(R.string.ayah_notes_title),
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontSize = rowDensity.titleSp.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                  text = pluralStringResource(R.plurals.ayah_notes_count, tadabburNoteCount, tadabburNoteCount),
+                  style = MaterialTheme.typography.bodySmall,
+                  fontSize = rowDensity.subtitleSp.sp,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+              Icon(
+                imageVector = QuranIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+          }
+        }
+
+        // 4. My Library (All Collections) or Clean Empty State
         item(key = "collections_library") {
           if (collections.isEmpty()) {
             Surface(
@@ -463,28 +539,35 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
                     Row(
                       modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
                         .combinedClickable(
                           onClick = { openCollection(col) },
                           onLongClick = { actionSheetCollection = col }
                         )
-                        .padding(start = 13.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
+                        .padding(
+                          start = 13.dp,
+                          end = 10.dp,
+                          top = rowDensity.composeVerticalPaddingDp.dp,
+                          bottom = rowDensity.composeVerticalPaddingDp.dp
+                        ),
                       verticalAlignment = Alignment.CenterVertically,
                       horizontalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
                       Box(
                         modifier = Modifier
                           .width(4.dp)
-                          .height(30.dp)
+                          .height(rowDensity.spineHeightDp.dp)
                           .clip(RoundedCornerShape(999.dp))
                           .background(swatch)
                       )
                       Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                       ) {
                         Text(
                           text = col.name,
                           style = MaterialTheme.typography.bodyMedium,
+                          fontSize = rowDensity.titleSp.sp,
                           fontWeight = FontWeight.Bold,
                           color = MaterialTheme.colorScheme.onSurface,
                           maxLines = 1,
@@ -493,7 +576,7 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
                         Text(
                           text = subtitle,
                           style = MaterialTheme.typography.bodySmall,
-                          fontSize = 11.5.sp,
+                          fontSize = rowDensity.subtitleSp.sp,
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis
@@ -538,64 +621,6 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
           }
         }
 
-        // 4. Tadabbur Notes Card (Preserved!)
-        item(key = "tadabbur_notes_card") {
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(16.dp))
-              .clickable(role = Role.Button) {
-                startActivity(AyahNotesActivity.intent(context))
-              }
-          ) {
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-              Box(
-                modifier = Modifier
-                  .size(34.dp)
-                  .clip(CircleShape)
-                  .background(amber.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-              ) {
-                Icon(
-                  imageVector = QuranIcons.Notes,
-                  contentDescription = null,
-                  tint = amber,
-                  modifier = Modifier.size(18.dp)
-                )
-              }
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = stringResource(R.string.ayah_notes_title),
-                  style = MaterialTheme.typography.bodyMedium,
-                  fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                  text = pluralStringResource(R.plurals.ayah_notes_count, tadabburNoteCount, tadabburNoteCount),
-                  style = MaterialTheme.typography.bodySmall,
-                  fontSize = 11.5.sp,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-              }
-              Icon(
-                imageVector = QuranIcons.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-              )
-            }
-          }
-        }
-
         // 5. Reading Bookmarks Section (Preserved!)
         if (readingBookmarks.isNotEmpty()) {
           item(key = "reading_bookmarks_shelf") {
@@ -613,10 +638,14 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
                     Row(
                       modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
                         .clickable {
                           (activity as? QuranActivity)?.jumpTo(row)
                         }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .padding(
+                          horizontal = 14.dp,
+                          vertical = rowDensity.composeVerticalPaddingDp.dp
+                        ),
                       verticalAlignment = Alignment.CenterVertically,
                       horizontalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
@@ -626,10 +655,14 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
                         tint = bookmarkTint,
                         modifier = Modifier.size(20.dp)
                       )
-                      Column(modifier = Modifier.weight(1f)) {
+                      Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                      ) {
                         Text(
                           text = row.text,
                           style = MaterialTheme.typography.bodyMedium,
+                          fontSize = rowDensity.titleSp.sp,
                           fontWeight = FontWeight.SemiBold,
                           color = MaterialTheme.colorScheme.onSurface,
                           maxLines = 1,
@@ -640,7 +673,7 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
                           Text(
                             text = meta,
                             style = MaterialTheme.typography.bodySmall,
-                            fontSize = 11.5.sp,
+                            fontSize = rowDensity.subtitleSp.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

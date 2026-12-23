@@ -2,12 +2,14 @@ package com.quran.labs.androidquran.ui.notes
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
-import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -59,38 +62,57 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
+import com.quran.data.source.PageProvider
 import com.quran.labs.androidquran.QuranApplication
 import com.quran.labs.androidquran.QuranDataActivity
 import com.quran.labs.androidquran.R
+import com.quran.labs.androidquran.ayahsearch.AyahSearchAdapter
+import com.quran.labs.androidquran.ayahsearch.AyahSearchTranslationRepository
 import com.quran.labs.androidquran.ayahsearch.LafziSearchRepository
+import com.quran.labs.androidquran.ayahsearch.TranslationFootnoteParser
 import com.quran.labs.androidquran.common.ui.core.QuranIcons
 import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.presenter.data.ReaderReadinessTracker
 import com.quran.labs.androidquran.ui.PagerActivity
+import com.quran.labs.androidquran.ui.collection.CollectionArabicStyle
+import com.quran.labs.androidquran.ui.collection.MushafAyahSnippetLoader
 import com.quran.labs.androidquran.ui.collection.collectionRangeLabel
 import com.quran.labs.androidquran.ui.util.TypefaceManager
+import com.quran.labs.androidquran.util.QuranFileUtils
+import com.quran.labs.androidquran.util.QuranScreenInfo
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.mobile.collection.AyahNoteDao
 import com.quran.mobile.collection.model.AyahNote
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Searchable Tadabbur Journal showing all personal Ayah Notes across the Quran.
+ * Searchable Tadabbur Journal showing all personal Ayah Notes across the Quran,
+ * with toggleable Text (MeQuran) / Mushaf verse display and optional Translation.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 class AyahNotesActivity : AppCompatActivity() {
@@ -101,25 +123,68 @@ class AyahNotesActivity : AppCompatActivity() {
   @Inject lateinit var quranSettings: QuranSettings
   @Inject lateinit var readerReadinessTracker: ReaderReadinessTracker
   @Inject lateinit var lafziSearchRepository: LafziSearchRepository
+  @Inject lateinit var translationRepository: AyahSearchTranslationRepository
+  @Inject lateinit var pageProvider: PageProvider
+  @Inject lateinit var quranFileUtils: QuranFileUtils
+  @Inject lateinit var quranScreenInfo: QuranScreenInfo
+
+  private lateinit var mushafSnippetLoader: MushafAyahSnippetLoader
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     (application as QuranApplication).applicationComponent.inject(this)
 
+    mushafSnippetLoader = MushafAyahSnippetLoader(
+      pageProvider = pageProvider,
+      quranFileUtils = quranFileUtils,
+      quranScreenInfo = quranScreenInfo
+    )
+
     setContentView(
       ComposeView(this).apply {
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
           val useDark = isSystemInDarkTheme() || quranSettings.isNightMode
           QuranTheme(useDarkTheme = useDark) {
-            AyahNotesScreen()
+            AyahNotesScreen(useDark = useDark)
           }
         }
       }
     )
   }
 
+  override fun onDestroy() {
+    if (::mushafSnippetLoader.isInitialized) {
+      mushafSnippetLoader.clear()
+    }
+    super.onDestroy()
+  }
+
+  private fun collectNoteAyahs(note: AyahNote, maxCount: Int = MAX_SNIPPET_AYAHS): List<SuraAyah> {
+    val start = minOf(note.start, note.end)
+    val end = maxOf(note.start, note.end)
+    val list = ArrayList<SuraAyah>()
+    var curSura = start.sura
+    var curAyah = start.ayah
+    while (list.size < maxCount) {
+      val current = SuraAyah(curSura, curAyah)
+      list.add(current)
+      if (current >= end) break
+      val maxAyah = quranInfo.getNumberOfAyahs(curSura)
+      if (curAyah < maxAyah) {
+        curAyah++
+      } else if (curSura < 114) {
+        curSura++
+        curAyah = 1
+      } else {
+        break
+      }
+    }
+    return list
+  }
+
   @Composable
-  private fun AyahNotesScreen() {
+  private fun AyahNotesScreen(useDark: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -130,31 +195,85 @@ class AyahNotesActivity : AppCompatActivity() {
     var sortOption by remember {
       mutableStateOf(AyahNoteSort.fromKey(prefs.getString(KEY_NOTES_SORT, null)))
     }
+    var arabicStyle by remember {
+      mutableStateOf(
+        CollectionArabicStyle.fromKey(
+          prefs.getString(KEY_NOTES_ARABIC_STYLE, CollectionArabicStyle.ME_QURAN.key)
+        )
+      )
+    }
+    var showTranslation by remember {
+      mutableStateOf(prefs.getBoolean(KEY_NOTES_SHOW_TRANSLATION, false))
+    }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<AyahNote?>(null) }
 
-    // Preload Arabic verse snippets for all visible notes from the bundled offline DB
+    val emerald = if (useDark) Color(0xFF38C28F) else Color(0xFF187A59)
+
+    // Preload Arabic verse texts for all visible notes from the bundled offline DB
     var arabicByNoteId by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
+    var translationByNoteId by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
+
     LaunchedEffect(allNotes) {
       if (allNotes.isEmpty()) {
         arabicByNoteId = emptyMap()
         return@LaunchedEffect
       }
-      val idsToNoteMap = LinkedHashMap<Int, MutableList<Long>>()
-      for (note in allNotes) {
-        val ayahId = quranInfo.getAyahId(note.startSura, note.startAyah)
-        idsToNoteMap.getOrPut(ayahId) { mutableListOf() }.add(note.id)
+      val loadedMap = withContext(Dispatchers.IO) {
+        val ayahsByNote = allNotes.associate { it.id to collectNoteAyahs(it) }
+        val allIds = LinkedHashSet<Int>()
+        ayahsByNote.values.forEach { ayahs ->
+          ayahs.forEach { a -> allIds.add(quranInfo.getAyahId(a.sura, a.ayah)) }
+        }
+        val loaded = runCatching {
+          lafziSearchRepository.ayahs(allIds.toList())
+        }.getOrNull().orEmpty()
+        val textById = loaded.associate { it.ayahId to it.text.trim().replace('\n', ' ') }
+        val result = HashMap<Long, String>(allNotes.size * 2)
+        for (note in allNotes) {
+          val joined = ayahsByNote[note.id].orEmpty()
+            .mapNotNull { textById[quranInfo.getAyahId(it.sura, it.ayah)] }
+            .joinToString(" ۝ ")
+          if (joined.isNotBlank()) {
+            result[note.id] = joined
+          }
+        }
+        result
       }
-      val loaded = runCatching {
-        lafziSearchRepository.ayahs(idsToNoteMap.keys.toList())
-      }.getOrNull().orEmpty()
-      val textById = loaded.associate { it.ayahId to it.text }
-      val result = HashMap<Long, String>(allNotes.size * 2)
-      for (note in allNotes) {
-        val ayahId = quranInfo.getAyahId(note.startSura, note.startAyah)
-        textById[ayahId]?.let { result[note.id] = it }
+      arabicByNoteId = loadedMap
+    }
+
+    LaunchedEffect(allNotes, showTranslation) {
+      if (!showTranslation || allNotes.isEmpty()) {
+        if (allNotes.isEmpty()) translationByNoteId = emptyMap()
+        return@LaunchedEffect
       }
-      arabicByNoteId = result
+      val loadedTranslations = withContext(Dispatchers.IO) {
+        val ayahsByNote = allNotes.associate { it.id to collectNoteAyahs(it) }
+        val allIds = LinkedHashSet<Int>()
+        ayahsByNote.values.forEach { ayahs ->
+          ayahs.forEach { a -> allIds.add(quranInfo.getAyahId(a.sura, a.ayah)) }
+        }
+        val rawMap = runCatching {
+          translationRepository.translationsFor(allIds.toList())
+        }.getOrNull().orEmpty()
+        if (rawMap.isEmpty()) return@withContext emptyMap<Long, String>()
+
+        val result = HashMap<Long, String>(allNotes.size * 2)
+        for (note in allNotes) {
+          val joined = ayahsByNote[note.id].orEmpty()
+            .mapNotNull { a -> rawMap[quranInfo.getAyahId(a.sura, a.ayah)] }
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { raw ->
+              TranslationFootnoteParser.stripFootnotes(AyahSearchAdapter.parseTranslationHtml(raw)).trim()
+            }
+          if (joined.isNotBlank()) {
+            result[note.id] = joined
+          }
+        }
+        result
+      }
+      translationByNoteId = loadedTranslations
     }
 
     val filteredNotes = remember(allNotes, searchQuery, sortOption) {
@@ -232,41 +351,43 @@ class AyahNotesActivity : AppCompatActivity() {
                     modifier = Modifier.size(18.dp)
                   )
                 }
-                DropdownMenu(
-                  expanded = sortMenuExpanded,
-                  onDismissRequest = { sortMenuExpanded = false }
-                ) {
-                  AyahNoteSort.entries.forEach { option ->
-                    DropdownMenuItem(
-                      text = {
-                        Text(
-                          text = stringResource(option.labelRes),
-                          fontWeight = if (option == sortOption) FontWeight.SemiBold else FontWeight.Normal,
-                          color = if (option == sortOption) {
-                            MaterialTheme.colorScheme.primary
-                          } else {
-                            MaterialTheme.colorScheme.onSurface
-                          }
-                        )
-                      },
-                      trailingIcon = if (option == sortOption) {
-                        {
-                          Icon(
-                            imageVector = QuranIcons.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                if (sortMenuExpanded) {
+                  DropdownMenu(
+                    expanded = true,
+                    onDismissRequest = { sortMenuExpanded = false }
+                  ) {
+                    AyahNoteSort.entries.forEach { option ->
+                      DropdownMenuItem(
+                        text = {
+                          Text(
+                            text = stringResource(option.labelRes),
+                            fontWeight = if (option == sortOption) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (option == sortOption) {
+                              MaterialTheme.colorScheme.primary
+                            } else {
+                              MaterialTheme.colorScheme.onSurface
+                            }
                           )
+                        },
+                        trailingIcon = if (option == sortOption) {
+                          {
+                            Icon(
+                              imageVector = QuranIcons.Check,
+                              contentDescription = null,
+                              tint = MaterialTheme.colorScheme.primary,
+                              modifier = Modifier.size(18.dp)
+                            )
+                          }
+                        } else {
+                          null
+                        },
+                        onClick = {
+                          sortOption = option
+                          sortMenuExpanded = false
+                          prefs.edit().putString(KEY_NOTES_SORT, option.key).apply()
                         }
-                      } else {
-                        null
-                      },
-                      onClick = {
-                        sortOption = option
-                        sortMenuExpanded = false
-                        prefs.edit().putString(KEY_NOTES_SORT, option.key).apply()
-                      }
-                    )
+                      )
+                    }
                   }
                 }
               }
@@ -312,8 +433,51 @@ class AyahNotesActivity : AppCompatActivity() {
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 8.dp)
+              .padding(horizontal = 16.dp, vertical = 6.dp)
           )
+
+          // Display toggles: Mushaf (on = Mushaf snippet, off = MeQuran text) + Translation
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            NoteOptionPill(
+              label = stringResource(R.string.collection_reading_mode_mushaf),
+              selected = arabicStyle == CollectionArabicStyle.MUSHAF,
+              accent = emerald,
+              onClick = {
+                val next = if (arabicStyle == CollectionArabicStyle.MUSHAF) {
+                  CollectionArabicStyle.ME_QURAN
+                } else {
+                  CollectionArabicStyle.MUSHAF
+                }
+                arabicStyle = next
+                prefs.edit().putString(KEY_NOTES_ARABIC_STYLE, next.key).apply()
+              }
+            )
+            NoteOptionPill(
+              label = stringResource(R.string.ayah_search_chip_translation),
+              selected = showTranslation,
+              accent = emerald,
+              onClick = {
+                scope.launch {
+                  if (!showTranslation) {
+                    val hasTranslation = translationRepository.hasDownloadedTranslation()
+                    if (!hasTranslation) {
+                      Toast.makeText(ctx, R.string.no_translation_installed, Toast.LENGTH_SHORT).show()
+                      return@launch
+                    }
+                  }
+                  showTranslation = !showTranslation
+                  prefs.edit().putBoolean(KEY_NOTES_SHOW_TRANSLATION, showTranslation).apply()
+                }
+              }
+            )
+          }
         }
 
         if (filteredNotes.isEmpty()) {
@@ -368,10 +532,12 @@ class AyahNotesActivity : AppCompatActivity() {
               AyahNoteCard(
                 note = note,
                 arabicSnippet = arabicByNoteId[note.id],
+                translationText = if (showTranslation) translationByNoteId[note.id] else null,
+                arabicStyle = arabicStyle,
+                useDark = useDark,
                 quranFont = quranFont,
                 onOpenInMushaf = { openNoteInMushaf(note) },
                 onEdit = { editingNote = note },
-                onShare = { shareNote(note, arabicByNoteId[note.id]) },
                 onDelete = {
                   scope.launch {
                     ayahNoteDao.deleteNote(note.id)
@@ -415,16 +581,48 @@ class AyahNotesActivity : AppCompatActivity() {
   }
 
   @Composable
+  private fun NoteOptionPill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+  ) {
+    Surface(
+      shape = RoundedCornerShape(999.dp),
+      color = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+      border = BorderStroke(
+        width = 1.dp,
+        color = if (selected) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+      ),
+      modifier = Modifier
+        .clip(RoundedCornerShape(999.dp))
+        .clickable(role = Role.Button, onClick = onClick)
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+      )
+    }
+  }
+
+  @Composable
   private fun AyahNoteCard(
     note: AyahNote,
     arabicSnippet: String?,
+    translationText: String?,
+    arabicStyle: CollectionArabicStyle,
+    useDark: Boolean,
     quranFont: FontFamily,
     onOpenInMushaf: () -> Unit,
     onEdit: () -> Unit,
-    onShare: () -> Unit,
     onDelete: () -> Unit
   ) {
     val ctx = LocalContext.current
+    val inkColorArgb = MaterialTheme.colorScheme.onSurface.toArgb()
+    var menuExpanded by remember { mutableStateOf(false) }
     val rangeLabel = remember(note.startSura, note.startAyah, note.endSura, note.endAyah) {
       collectionRangeLabel(
         context = ctx,
@@ -435,17 +633,40 @@ class AyahNotesActivity : AppCompatActivity() {
         endAyah = note.endAyah
       )
     }
-    val dateLabel = remember(note.updatedAt) {
-      if (note.updatedAt > 0L) {
-        DateUtils.getRelativeTimeSpanString(
-          note.updatedAt,
-          System.currentTimeMillis(),
-          DateUtils.MINUTE_IN_MILLIS,
-          DateUtils.FORMAT_ABBREV_RELATIVE
-        ).toString()
-      } else {
-        ""
+
+    // Lazily load Mushaf page snippet(s) when Mushaf display mode is selected
+    var mushafBitmaps by remember(note.id, note.start, note.end, arabicStyle, useDark) {
+      mutableStateOf<List<Bitmap>>(emptyList())
+    }
+    LaunchedEffect(note.id, note.start, note.end, arabicStyle, useDark) {
+      if (arabicStyle != CollectionArabicStyle.MUSHAF) {
+        mushafBitmaps = emptyList()
+        return@LaunchedEffect
       }
+      val loadedBitmaps = withContext(Dispatchers.IO) {
+        val ayahs = collectNoteAyahs(note)
+        val byPage = LinkedHashMap<Int, MutableList<SuraAyah>>()
+        for (a in ayahs) {
+          val p = quranInfo.getPageFromSuraAyah(a.sura, a.ayah)
+          byPage.getOrPut(p) { mutableListOf() }.add(a)
+        }
+        val bitmaps = ArrayList<Bitmap>(byPage.size)
+        for ((p, pageAyahs) in byPage) {
+          val bmp = runCatching {
+            mushafSnippetLoader.loadSnippet(
+              page = p,
+              ayahs = pageAyahs,
+              isNightMode = useDark,
+              inkColor = inkColorArgb
+            )
+          }.getOrNull()
+          if (bmp != null) {
+            bitmaps.add(bmp)
+          }
+        }
+        bitmaps
+      }
+      mushafBitmaps = loadedBitmaps
     }
 
     Surface(
@@ -474,33 +695,87 @@ class AyahNotesActivity : AppCompatActivity() {
             )
           }
           Spacer(modifier = Modifier.weight(1f))
-          if (dateLabel.isNotEmpty()) {
-            Text(
-              text = dateLabel,
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+          Box {
+            IconButton(
+              onClick = { menuExpanded = true },
+              modifier = Modifier.size(32.dp)
+            ) {
+              Icon(
+                painter = painterResource(R.drawable.ic_more_vert_24),
+                contentDescription = stringResource(R.string.collection_entry_options),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+            DropdownMenu(
+              expanded = menuExpanded,
+              onDismissRequest = { menuExpanded = false }
+            ) {
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.ayah_note_edit)) },
+                onClick = {
+                  menuExpanded = false
+                  onEdit()
+                }
+              )
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = stringResource(R.string.ayah_note_delete),
+                    color = MaterialTheme.colorScheme.error
+                  )
+                },
+                onClick = {
+                  menuExpanded = false
+                  onDelete()
+                }
+              )
+            }
           }
         }
 
-        if (!arabicSnippet.isNullOrBlank()) {
+        if (arabicStyle == CollectionArabicStyle.MUSHAF && mushafBitmaps.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            mushafBitmaps.forEach { bmp ->
+              Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = rangeLabel,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier.fillMaxWidth()
+              )
+            }
+          }
+        } else if (!arabicSnippet.isNullOrBlank()) {
           Spacer(modifier = Modifier.height(10.dp))
           CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Text(
               text = arabicSnippet,
               fontFamily = quranFont,
               fontSize = 18.sp,
-              lineHeight = 30.sp,
-              color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
+              lineHeight = 32.sp,
+              color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
               modifier = Modifier.fillMaxWidth()
             )
           }
         }
 
-        if (note.title.isNotBlank()) {
+        if (!translationText.isNullOrBlank()) {
           Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = translationText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 19.sp,
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+
+        if (note.title.isNotBlank()) {
+          Spacer(modifier = Modifier.height(10.dp))
           Text(
             text = note.title,
             style = MaterialTheme.typography.titleMedium,
@@ -516,40 +791,6 @@ class AyahNotesActivity : AppCompatActivity() {
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           lineHeight = 21.sp
         )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.End,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          TextButton(onClick = onOpenInMushaf) {
-            Icon(
-              imageVector = QuranIcons.MenuBook,
-              contentDescription = null,
-              modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(stringResource(R.string.ayah_note_open_mushaf))
-          }
-          TextButton(onClick = onEdit) {
-            Text(stringResource(R.string.ayah_note_edit))
-          }
-          IconButton(onClick = onShare) {
-            Icon(
-              imageVector = QuranIcons.Share,
-              contentDescription = stringResource(R.string.ayah_note_share),
-              modifier = Modifier.size(18.dp),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-          TextButton(onClick = onDelete) {
-            Text(
-              text = stringResource(R.string.ayah_note_delete),
-              color = MaterialTheme.colorScheme.error
-            )
-          }
-        }
       }
     }
   }
@@ -647,41 +888,13 @@ class AyahNotesActivity : AppCompatActivity() {
       putExtra("page", page)
       putExtra(PagerActivity.EXTRA_HIGHLIGHT_SURA, note.startSura)
       putExtra(PagerActivity.EXTRA_HIGHLIGHT_AYAH, note.startAyah)
+      putExtra(PagerActivity.EXTRA_START_IMMERSIVE, true)
       if (!note.isSingleAyah) {
         putExtra(PagerActivity.EXTRA_HIGHLIGHT_END_SURA, note.endSura)
         putExtra(PagerActivity.EXTRA_HIGHLIGHT_END_AYAH, note.endAyah)
       }
     }
     startActivity(intent)
-  }
-
-  private fun shareNote(note: AyahNote, arabicSnippet: String?) {
-    val rangeLabel = collectionRangeLabel(
-      context = this,
-      quranDisplayData = quranDisplayData,
-      startSura = note.startSura,
-      startAyah = note.startAyah,
-      endSura = note.endSura,
-      endAyah = note.endAyah
-    )
-    val text = buildString {
-      append(rangeLabel)
-      if (!arabicSnippet.isNullOrBlank()) {
-        append("\n\n")
-        append(arabicSnippet)
-      }
-      if (note.title.isNotBlank()) {
-        append("\n\n")
-        append(note.title)
-      }
-      append("\n")
-      append(note.body)
-    }
-    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-      type = "text/plain"
-      putExtra(Intent.EXTRA_TEXT, text)
-    }
-    startActivity(Intent.createChooser(sendIntent, getString(R.string.ayah_note_share)))
   }
 
   private enum class AyahNoteSort(
@@ -704,6 +917,9 @@ class AyahNotesActivity : AppCompatActivity() {
   companion object {
     private const val PREFS_NAME = "muroja_ayah_notes"
     private const val KEY_NOTES_SORT = "sort_order"
+    private const val KEY_NOTES_ARABIC_STYLE = "arabic_style"
+    private const val KEY_NOTES_SHOW_TRANSLATION = "show_translation"
+    private const val MAX_SNIPPET_AYAHS = 15
 
     fun intent(context: Context): Intent = Intent(context, AyahNotesActivity::class.java)
   }

@@ -107,6 +107,33 @@ FROM hifz_entries
 WHERE start_page <= ? AND end_page >= ?
 ORDER BY (end_page - start_page) ASC, created_at DESC;
 
+hifzEntryByRange:
+SELECT
+  _id,
+  title,
+  target_type,
+  start_sura,
+  start_ayah,
+  end_sura,
+  end_ayah,
+  start_page,
+  end_page,
+  status,
+  strength,
+  review_count,
+  last_reviewed_at,
+  next_review_at,
+  created_at,
+  note,
+  stability_days,
+  ease_factor,
+  lapse_count,
+  streak,
+  daily_goal_pages
+FROM hifz_entries
+WHERE start_sura = ? AND start_ayah = ? AND end_sura = ? AND end_ayah = ?
+LIMIT 1;
+
 insertHifzEntry:
 INSERT INTO hifz_entries(
   title,

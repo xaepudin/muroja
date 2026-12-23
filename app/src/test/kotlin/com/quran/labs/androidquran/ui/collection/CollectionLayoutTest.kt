@@ -68,7 +68,10 @@ class CollectionLayoutTest {
     assertThat(miniBar.findViewById<View>(R.id.hafiz_capsule_compose)).isNotNull()
 
     val search = inflater.inflate(R.layout.activity_ayah_search, null)
-    assertThat(search.findViewById<View>(R.id.chip_vocal_search)).isNotNull()
+    assertThat(search.findViewById<View>(R.id.search_tune_button)).isNotNull()
+    assertThat(search.findViewById<View>(R.id.unified_filters_compose)).isNotNull()
+    assertThat(search.findViewById<View>(R.id.unified_top_compose)).isNotNull()
+    assertThat(search.findViewById<View>(R.id.library_results_compose)).isNotNull()
     assertThat(search.findViewById<View>(R.id.initial_state)).isNotNull()
   }
 

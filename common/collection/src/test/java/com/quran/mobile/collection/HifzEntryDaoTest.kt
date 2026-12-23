@@ -168,4 +168,40 @@ class HifzEntryDaoTest {
     collectionDao.resetWirdForCollection(pinnedWirdId, "2026-12-22")
     assertThat(collectionDao.wirdProgressFlow(pinnedWirdId, "2026-12-22").first()).isEmpty()
   }
+
+  @Test
+  fun `prevents duplicate hifz entries for the same ayah range`() = runTest {
+    val firstId = dao.addEntryIfNotExists(
+      title = "Surah Al-Ikhlas",
+      targetType = HifzTargetType.SURAH,
+      start = SuraAyah(112, 1),
+      end = SuraAyah(112, 4),
+      startPage = 604,
+      endPage = 604
+    )
+    assertThat(firstId).isNotNull()
+
+    // Exact duplicate or same range under a different target type is rejected
+    val duplicate = dao.addEntryIfNotExists(
+      title = "Al-Ikhlas Range",
+      targetType = HifzTargetType.AYAH_RANGE,
+      start = SuraAyah(112, 4),
+      end = SuraAyah(112, 1),
+      startPage = 604,
+      endPage = 604
+    )
+    assertThat(duplicate).isNull()
+
+    // addEntry also returns existing ID instead of inserting a duplicate row
+    val returnedId = dao.addEntry(
+      title = "Al-Ikhlas Duplicate",
+      targetType = HifzTargetType.SURAH,
+      start = SuraAyah(112, 1),
+      end = SuraAyah(112, 4),
+      startPage = 604,
+      endPage = 604
+    )
+    assertThat(returnedId).isEqualTo(firstId)
+    assertThat(dao.entries()).hasSize(1)
+  }
 }
