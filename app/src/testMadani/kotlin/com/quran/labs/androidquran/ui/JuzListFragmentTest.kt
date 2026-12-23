@@ -2,12 +2,14 @@ package com.quran.labs.androidquran.ui
 
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.base.TestApplication
 import com.quran.labs.androidquran.ui.fragment.JuzListFragment
 import com.quran.labs.androidquran.ui.helpers.QuranListAdapter
 import com.quran.labs.androidquran.ui.util.TypefaceManager
+import com.quran.labs.androidquran.util.QuranSettings
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,6 +20,7 @@ import org.robolectric.annotation.Config
 class JuzListFragmentTest {
   @Test
   fun `the Juz list shows Uthmani prefixes without quarter signs in the mushaf font`() {
+    QuranSettings.getInstance(ApplicationProvider.getApplicationContext()).isShowJuzTab = true
     ActivityScenario.launch(QuranActivity::class.java).use { scenario ->
       scenario.onActivity { activity ->
         val fragment = activity.supportFragmentManager.fragments
@@ -32,11 +35,11 @@ class JuzListFragmentTest {
 
         val list = fragment.requireView().findViewById<RecyclerView>(R.id.recycler_view)
         val adapter = list.adapter as QuranListAdapter
-        val holder = adapter.onCreateViewHolder(list, adapter.getItemViewType(1))
+        val holder = adapter.onCreateViewHolder(list, adapter.getItemViewType(1)) as QuranListAdapter.HeaderHolder
         adapter.onBindViewHolder(holder, 1)
         assertThat(holder.title.text.toString()).isEqualTo("${prefixes.first()}...")
         assertThat(holder.title.typeface)
-          .isSameInstanceAs(TypefaceManager.getUthmaniTypeface(activity))
+          .isSameInstanceAs(TypefaceManager.getMeQuranTypeface(activity))
       }
     }
   }

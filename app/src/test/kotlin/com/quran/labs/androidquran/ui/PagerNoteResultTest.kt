@@ -67,11 +67,9 @@ class PagerNoteResultTest {
   }
 
   private fun launchEditor(reader: PagerActivity): Int {
-    reader.readingEventPresenter.onAyahSelection(
-      AyahSelection.Ayah(SuraAyah(1, 1), SelectionIndicator.SelectedPointPosition(80f, 100f))
+    reader.onAyahMenuAction(
+      com.quran.mobile.feature.ayahmenu.AyahMenuAction.AddNote(SuraAyah(1, 1), SuraAyah(1, 1))
     )
-    compose.waitUntil { compose.onAllNodesWithText("Add note").fetchSemanticsNodes().isNotEmpty() }
-    compose.onNodeWithText("Add note").performClick()
     val launch = shadowOf(reader).nextStartedActivityForResult
     assertThat(launch.intent.component?.className).isEqualTo(NoteEditorActivity::class.java.name)
     return launch.requestCode

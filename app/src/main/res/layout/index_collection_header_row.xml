@@ -14,9 +14,9 @@
 
   <ImageView
       android:id="@+id/expandIcon"
-      android:layout_width="18dp"
-      android:layout_height="18dp"
-      android:layout_marginEnd="6dp"
+      android:layout_width="20dp"
+      android:layout_height="20dp"
+      android:layout_marginEnd="8dp"
       android:scaleType="fitCenter"
       android:src="@drawable/ic_expand_less_24"
       android:visibility="gone"

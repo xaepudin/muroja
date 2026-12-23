@@ -33,18 +33,18 @@ class AyahMenuTest {
   )
 
   @Test
-  fun `the notes row offers to add a note or opens the counted notes`() {
+  fun `the tadabbur note row opens notes for single and multi-ayah selections`() {
     state.value = state.value.copy(collectionCount = 0)
     compose.setContent { AyahMenu(state.value) }
 
-    compose.onNodeWithText("Add note").assertIsDisplayed().assertTextEquals("Add note").performClick()
-    compose.onNodeWithText("Notes").assertDoesNotExist()
+    compose.onNodeWithText("Tadabbur Note").assertIsDisplayed().performClick()
+    compose.onNodeWithText("Similar Verses").assertIsDisplayed()
 
-    state.value = state.value.copy(end = SuraAyah(2, 35), collectionCount = null, noteCount = 2)
-    compose.onNodeWithText("Add note").assertDoesNotExist()
-    compose.onNodeWithText("Notes").assertIsDisplayed().assertTextEquals("Notes", "2").performClick()
+    state.value = state.value.copy(end = SuraAyah(2, 35), collectionCount = null)
+    compose.onNodeWithText("Similar Verses").assertDoesNotExist()
+    compose.onNodeWithText("Tadabbur Note").assertIsDisplayed().performClick()
     compose.runOnIdle {
-      assertThat(events).containsExactly(AyahMenuEvent.AddNote, AyahMenuEvent.ShowNotes).inOrder()
+      assertThat(events).containsExactly(AyahMenuEvent.ShowNote, AyahMenuEvent.ShowNote).inOrder()
     }
   }
 

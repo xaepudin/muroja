@@ -343,7 +343,7 @@ class AyahSearchActivity : AppCompatActivity() {
             page = khatamPage,
             localizedPage = QuranUtils.getLocalizedNumber(khatamPage),
             suraName = sura,
-            juzLabel = getString(R.string.quran_juz2, juz),
+            juzLabel = "${getString(R.string.quran_juz2)} ${QuranUtils.getLocalizedNumber(juz)}",
             timeLabel = getString(R.string.recent_pages_khatam_badge),
             isKhatam = true
           )
@@ -371,7 +371,7 @@ class AyahSearchActivity : AppCompatActivity() {
             page = recent.page,
             localizedPage = QuranUtils.getLocalizedNumber(recent.page),
             suraName = sura,
-            juzLabel = getString(R.string.quran_juz2, juz),
+            juzLabel = "${getString(R.string.quran_juz2)} ${QuranUtils.getLocalizedNumber(juz)}",
             timeLabel = rel,
             isKhatam = false
           )
@@ -818,7 +818,7 @@ class AyahSearchActivity : AppCompatActivity() {
       is QuickJumpTarget.PageJump -> {
         badge = target.page.toString()
         title = stringResource(R.string.search_quick_jump_page, target.page)
-        subtitle = "${target.suraName} · ${stringResource(R.string.quran_juz2, target.juz)}"
+        subtitle = "${target.suraName} · ${stringResource(R.string.quran_juz2)} ${QuranUtils.getLocalizedNumber(target.juz)}"
       }
       is QuickJumpTarget.AyahJump -> {
         badge = "${target.sura}:${target.ayah}"

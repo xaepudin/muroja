@@ -91,7 +91,7 @@ open class ArabicDatabaseUtils @Inject internal constructor(
     for (chunk in ids.chunked(400)) {
       var cursor: Cursor? = null
       try {
-        cursor = handler.getVersesByIds(chunk)
+        cursor = handler.getVersesByIds(chunk, VerseFormat.UTHMANI.table)
         while (cursor?.moveToNext() == true) {
           val id = cursor.getInt(0)
           val sura = cursor.getInt(1)

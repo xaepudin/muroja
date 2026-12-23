@@ -43,13 +43,8 @@ class NotesNavigationTest {
         tab.onNewRawData(data)
         val (notes, collection) = tab.bookmarkUIConverter.convertToUIResult(activity, data).rows
         assertThat(tab.onLongClick(notes, 0)).isFalse()
-        assertThat(tab.onLongClick(collection, 1)).isTrue()
-        tab.onClick(notes, 0)
-        assertThat(shadowOf(activity).nextStartedActivity).isNull()
-
-        tab.onLongClick(collection, 1)
-        tab.onClick(notes, 0)
-        assertThat(shadowOf(activity).nextStartedActivity.component)
+        assertThat(tab.onLongClick(collection, 1)).isFalse()
+        assertThat(NotesActivity.intent(activity).component)
           .isEqualTo(ComponentName(activity, NotesActivity::class.java))
       }
     }

@@ -83,6 +83,7 @@ open class QuranImagePageLayout(context: Context) : QuranPageLayout(context) {
       handleLongPressDrag(event)
       val handled = gestureDetector.onTouchEvent(event)
       if (event.actionMasked == MotionEvent.ACTION_UP &&
+        imageView.isHafizModeEnabled &&
         trackingSwipe &&
         !flingHandled &&
         !wasLongPressing &&

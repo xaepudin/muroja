@@ -253,7 +253,7 @@ class QuranListAdapter(
 
       when {
         item.juzType != null -> {
-          title.typeface = meQuranTypeface
+          title.typeface = if (item.isUthmaniText) meQuranTypeface else defaultTitleTypeface
           title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.juzArabicSp)
           title.includeFontPadding = true
           image.setImageDrawable(

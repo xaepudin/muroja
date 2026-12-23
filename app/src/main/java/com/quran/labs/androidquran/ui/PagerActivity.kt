@@ -3400,7 +3400,7 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     }
   }
 
-  private fun onAyahMenuAction(action: AyahMenuAction) {
+  internal fun onAyahMenuAction(action: AyahMenuAction) {
     when (action) {
       is AyahMenuAction.Play -> {
         quranEventLogger.logAudioPlayback(

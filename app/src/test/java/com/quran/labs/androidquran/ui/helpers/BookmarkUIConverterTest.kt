@@ -70,7 +70,7 @@ class BookmarkUIConverterTest {
     )
     val recyclerView = RecyclerView(context).apply { layoutManager = LinearLayoutManager(context) }
     val adapter = QuranListAdapter(context, recyclerView, rows, true)
-    val holder = adapter.onCreateViewHolder(recyclerView, adapter.getItemViewType(0))
+    val holder = adapter.onCreateViewHolder(recyclerView, adapter.getItemViewType(0)) as QuranListAdapter.HeaderHolder
     val view = holder.itemView
     val expand = view.findViewById<View>(R.id.expandIcon)
     val open = view.findViewById<View>(R.id.openIcon)
@@ -87,7 +87,7 @@ class BookmarkUIConverterTest {
     assertThat(holder.pageNumber.visibility).isEqualTo(View.GONE)
     bind(1)
     assertThat(expand.visibility).isEqualTo(View.GONE)
-    assertThat(holder.title.left).isEqualTo(16)
+    assertThat(holder.title.left).isEqualTo(18)
     assertThat(holder.pageNumber.visibility).isEqualTo(View.VISIBLE)
     assertThat(holder.pageNumber.text.toString()).isEqualTo("0")
     val countRight = holder.pageNumber.right
@@ -102,7 +102,7 @@ class BookmarkUIConverterTest {
     bind(2)
     assertThat(expand.visibility).isEqualTo(View.VISIBLE)
     assertThat(expand.contentDescription).isEqualTo(context.getString(R.string.expand_collection))
-    assertThat(holder.title.left).isEqualTo(44)
+    assertThat(holder.title.left).isEqualTo(46)
     assertThat(holder.pageNumber.right).isEqualTo(countRight)
     assertThat(holder.pageNumber.text.toString()).isEqualTo("7")
     assertThat(view.isLongClickable).isTrue()
@@ -114,7 +114,10 @@ class BookmarkUIConverterTest {
 
   @Test
   fun `reused bookmark and highlight rows use the Uthmani typeface only for verse titles`() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
+    val context = android.view.ContextThemeWrapper(
+      ApplicationProvider.getApplicationContext<Context>(),
+      R.style.QuranToolBarDayNight
+    )
     val quranInfo = QuranInfo(MadaniDataSource())
     val factory = QuranRowFactory(quranInfo, QuranDisplayData(quranInfo))
     val timestamp = Instant.parse("2023-11-14T22:13:20Z")
@@ -136,7 +139,7 @@ class BookmarkUIConverterTest {
     )
     val recyclerView = RecyclerView(context).apply { layoutManager = LinearLayoutManager(context) }
     val adapter = QuranListAdapter(context, recyclerView, rows, true)
-    val holder = adapter.onCreateViewHolder(recyclerView, adapter.getItemViewType(0))
+    val holder = adapter.onCreateViewHolder(recyclerView, adapter.getItemViewType(0)) as QuranListAdapter.HeaderHolder
     val original = holder.title.typeface
     val uthmani = TypefaceManager.getUthmaniTypeface(context)
 
