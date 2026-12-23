@@ -100,7 +100,8 @@ private fun AyahMenuPreview() {
             EmptyReadingBookmark(ReadingBookmarkType.RED, Instant.DISTANT_PAST)
           )
         ),
-        collectionCount = 2
+        collectionCount = 2,
+        noteCount = 1
       )
     )
   }

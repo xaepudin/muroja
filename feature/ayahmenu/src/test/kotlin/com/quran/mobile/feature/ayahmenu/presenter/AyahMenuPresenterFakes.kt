@@ -5,6 +5,7 @@ import android.content.Context
 import com.quran.data.core.ReadingBookmarkUpdater
 import com.quran.data.dao.BookmarksDao
 import com.quran.data.dao.HighlightsDao
+import com.quran.data.dao.NotesDao
 import com.quran.data.dao.ReadingBookmarksDao
 import com.quran.data.model.SuraAyah
 import com.quran.data.model.bookmark.Bookmark
@@ -15,6 +16,7 @@ import com.quran.data.model.bookmark.Tag
 import com.quran.data.model.collection.ReadingCollectionBookmarks
 import com.quran.data.model.highlight.Highlight
 import com.quran.data.model.highlight.HighlightColor
+import com.quran.data.model.note.Note
 import com.quran.data.source.QuranDataSource
 import com.quran.page.common.data.QuranNaming
 import com.quran.recitation.presenter.RecitationPresenter
@@ -90,6 +92,15 @@ internal class FakeBookmarksDao : BookmarksDao {
   override suspend fun replaceAyahBookmarkCollections(suraAyah: SuraAyah, collectionIds: Set<String>) = unused()
 }
 
+internal class FakeNotesDao : NotesDao {
+  val notes = MutableStateFlow<List<Note>?>(emptyList())
+
+  override fun notesFlow() = notes.filterNotNull()
+  override suspend fun addNote(body: String, start: SuraAyah, end: SuraAyah) = unused()
+  override suspend fun updateNote(id: String, body: String) = unused()
+  override suspend fun deleteNote(id: String) = unused()
+}
+
 internal class FakeReadingBookmarkUpdater : ReadingBookmarkUpdater {
   val placements = mutableListOf<Pair<ReadingBookmarkType, ReadingBookmarkTarget>>()
   val clears = mutableListOf<ReadingBookmarkType>()
@@ -108,6 +119,7 @@ internal object FakeQuranNaming : QuranNaming {
   override fun getSuraNameWithNumber(context: Context, sura: Int, wantPrefix: Boolean) = unused()
   override fun getSuraAyahString(context: Context, sura: Int, ayah: Int) = "Sura $sura, ayah $ayah"
   override fun getSuraPageString(context: Context, page: Int) = "Page $page"
+  override fun getPageSubtitle(context: Context, ayah: SuraAyah) = unused()
 }
 
 internal class FakeRecitationPresenter : RecitationPresenter {
@@ -129,7 +141,7 @@ internal object FakeQuranDataSource : QuranDataSource {
   override val ayahForPageArray = intArrayOf(1)
   override val pageForJuzArray = intArrayOf(1)
   override val juzDisplayPageArrayOverride = emptyMap<Int, Int>()
-  override val numberOfAyahsForSuraArray = intArrayOf(7)
+  override val numberOfAyahsForSuraArray = intArrayOf(7, 286)
   override val isMakkiBySuraArray = booleanArrayOf(true)
   override val quarterStartByPage = intArrayOf(1)
   override val quartersArray = arrayOf(SuraAyah(1, 1))

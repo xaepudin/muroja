@@ -14,4 +14,6 @@ sealed interface AyahMenuAction {
   data class AddToHifz(val start: SuraAyah, val end: SuraAyah) : AyahMenuAction
   data class ShowNote(val start: SuraAyah, val end: SuraAyah) : AyahMenuAction
   data class ShowMutashabihat(val ayah: SuraAyah) : AyahMenuAction
+  data class AddNote(val start: SuraAyah, val end: SuraAyah) : AyahMenuAction
+  data class ShowNotes(val start: SuraAyah, val end: SuraAyah) : AyahMenuAction
 }

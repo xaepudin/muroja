@@ -176,6 +176,8 @@ import com.quran.mobile.feature.ayahbookmark.readingbookmark.di.ReadingBookmarkS
 import com.quran.mobile.feature.ayahmenu.AyahMenuAction
 import com.quran.mobile.feature.ayahmenu.AyahMenuWrapper
 import com.quran.mobile.feature.ayahmenu.PageBookmarkWrapper
+import com.quran.mobile.feature.notes.NoteEditorActivity
+import com.quran.mobile.feature.notes.sheet.AyahNotesWrapper
 import com.quran.mobile.feature.pagetheme.PageThemeSheetWrapper
 import com.quran.mobile.feature.qarilist.QariListWrapper
 import com.quran.mobile.feature.qarilist.di.QariListWrapperInjector
@@ -300,6 +302,9 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
   private lateinit var toolBarArea: View
 
   private var requestPermissionLauncher: ActivityResultLauncher<String>? = null
+  private val addNoteLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    if (it.resultCode == RESULT_OK) signInReminder.showAfterSavingNote(this, bottomToastHost)
+  }
 
   private var isSplitScreen = false
 
@@ -3180,15 +3185,20 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
         starting, page,
         quranSettings.preferredDownloadAmount, isDualPageVisible
       )!!
-    val qariListWrapper = QariListWrapper(this, starting, ending)
+    showSheet(QariListWrapper(this, starting, ending, onDismissed = ::dismissSheet))
+  }
+
+  private fun showSheet(sheet: View) {
     overlay.removeAllViews()
-    overlay.addView(
-      qariListWrapper,
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.MATCH_PARENT
-    )
+    overlay.addView(sheet, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     overlay.visibility = View.VISIBLE
     toggleActionBarVisibility(false)
+  }
+
+  private fun dismissSheet() {
+    overlay.removeAllViews()
+    overlay.visibility = View.GONE
+    toggleActionBarVisibility(true)
   }
 
   private fun currentPageTarget(): ReadingBookmarkTarget.Page {
@@ -3198,80 +3208,56 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
   }
 
   private fun showReadingBookmarkSheet(target: ReadingBookmarkTarget) {
-    val readingBookmarkSheetWrapper = ReadingBookmarkSheetWrapper(
-      context = this,
-      target = target,
-      onDismissed = {
-        overlay.removeAllViews()
-        overlay.visibility = View.GONE
-        toggleActionBarVisibility(true)
-      }
-    )
-    overlay.removeAllViews()
-    overlay.addView(
-      readingBookmarkSheetWrapper,
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.MATCH_PARENT
-    )
-    overlay.visibility = View.VISIBLE
-    toggleActionBarVisibility(false)
+    showSheet(ReadingBookmarkSheetWrapper(this, target, onDismissed = ::dismissSheet))
   }
 
   private fun showPageThemeSheet() {
-    val pageThemeSheetWrapper = PageThemeSheetWrapper(this, quranSettings) {
-      overlay.removeAllViews()
-      overlay.visibility = View.GONE
-      toggleActionBarVisibility(true)
-    }
-    overlay.removeAllViews()
-    overlay.addView(
-      pageThemeSheetWrapper,
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.MATCH_PARENT
-    )
-    overlay.visibility = View.VISIBLE
-    toggleActionBarVisibility(false)
+    showSheet(PageThemeSheetWrapper(this, quranSettings, onDismissed = ::dismissSheet))
   }
 
   private fun showAyahBookmarkSheet(suraAyah: SuraAyah, endSuraAyah: SuraAyah = suraAyah) {
-    val ayahBookmarkWrapper = AyahBookmarkWrapper(
-      context = this,
-      currentAyah = suraAyah,
-      collectionChoicesFlow = combine(
-        collectionDao.collectionsFlow(),
-        collectionDao.collectionIdsContainingFlow(suraAyah)
-      ) { collections, includedIds ->
-        collections.map { collection ->
-          AyahCollectionChoice(
-            id = collection.id,
-            name = collection.name,
-            entryCount = collection.entryCount,
-            isIncluded = collection.id in includedIds,
-            color = collection.color
-          )
-        }
-      },
-      onDismissed = {
-        overlay.removeAllViews()
-        overlay.visibility = View.GONE
-        toggleActionBarVisibility(true)
-      },
-      onAddToCollection = { id, name ->
-        addAyahToCollection(id, name, suraAyah, endSuraAyah)
-      },
-      onCreateCollection = { name ->
-        createCollectionAndAdd(name, suraAyah, endSuraAyah)
-      },
-      isNightMode = quranSettings.isNightMode
+    showSheet(
+      AyahBookmarkWrapper(
+        context = this,
+        currentAyah = suraAyah,
+        collectionChoicesFlow = combine(
+          collectionDao.collectionsFlow(),
+          collectionDao.collectionIdsContainingFlow(suraAyah)
+        ) { collections, includedIds ->
+          collections.map { collection ->
+            AyahCollectionChoice(
+              id = collection.id,
+              name = collection.name,
+              entryCount = collection.entryCount,
+              isIncluded = collection.id in includedIds,
+              color = collection.color
+            )
+          }
+        },
+        onDismissed = ::dismissSheet,
+        onAddToCollection = { id, name ->
+          addAyahToCollection(id, name, suraAyah, endSuraAyah)
+        },
+        onCreateCollection = { name ->
+          createCollectionAndAdd(name, suraAyah, endSuraAyah)
+        },
+        isNightMode = quranSettings.isNightMode
+      )
     )
-    overlay.removeAllViews()
-    overlay.addView(
-      ayahBookmarkWrapper,
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.MATCH_PARENT
+  }
+
+  private fun showAyahNotesSheet(start: SuraAyah, end: SuraAyah) {
+    showSheet(
+      AyahNotesWrapper(
+        context = this,
+        provider = this,
+        start = start,
+        end = end,
+        onOpenNote = { startActivity(NoteEditorActivity.editNoteIntent(this, it)) },
+        onAddNote = { first, last -> startActivity(NoteEditorActivity.newNoteIntent(this, first, last)) },
+        onDismissed = ::dismissSheet
+      )
     )
-    overlay.visibility = View.VISIBLE
-    toggleActionBarVisibility(false)
   }
 
   private fun addAyahToCollection(
@@ -3451,6 +3437,9 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       is AyahMenuAction.ShowMutashabihat -> {
         showMutashabihatSheet(action.ayah)
       }
+      is AyahMenuAction.AddNote ->
+        addNoteLauncher.launch(NoteEditorActivity.newNoteIntent(this, action.start, action.end))
+      is AyahMenuAction.ShowNotes -> showAyahNotesSheet(action.start, action.end)
     }
     endAyahMode()
   }

@@ -246,6 +246,33 @@ internal fun AyahMenuMutashabihatRow(
   }
 }
 
+@Composable
+internal fun AyahMenuNotesRow(
+  count: Int,
+  onAdd: () -> Unit,
+  onShow: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val hasNotes = count > 0
+  AyahMenuRow(
+    icon = QuranIcons.Chat,
+    label = stringResource(if (hasNotes) R.string.ayahmenu_notes else R.string.ayahmenu_add_note),
+    onClick = if (hasNotes) onShow else onAdd,
+    modifier = modifier
+  ) { MenuCount(count) }
+}
+
+@Composable
+private fun MenuCount(count: Int) {
+  if (count <= 0) return
+  val locale = LocalConfiguration.current.locales[0]
+  Text(
+    text = remember(locale, count) { NumberFormat.getIntegerInstance(locale).format(count) },
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.onSurfaceVariant
+  )
+}
+
 private fun collectionIconColor(color: HighlightColor, isDark: Boolean): Color {
   return when (color) {
     HighlightColor.YELLOW -> if (isDark) Color(0xFFFDEC63) else Color(0xFFC79200)
@@ -299,6 +326,7 @@ private fun AyahMenuRowsPreview(suggested: ReadingBookmark, isHere: Boolean = fa
           onShowOthers = {}
         )
         AyahMenuCollectionsRow(count = 3, onClick = {})
+        AyahMenuNotesRow(count = 0, onAdd = {}, onShow = {})
       }
     }
   }

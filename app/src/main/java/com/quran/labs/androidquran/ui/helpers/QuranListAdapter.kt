@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.util.set
 import androidx.core.util.size
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.quran.data.model.bookmark.Tag
 import com.quran.labs.androidquran.R
@@ -118,7 +119,7 @@ class QuranListAdapter(
       element.isCollection -> VIEW_TYPE_COLLECTION
       element.isBookmarkHeader && !element.isCollapsible -> VIEW_TYPE_COMPACT_TAG
       element.isReadingBookmarksHeader || element.isRecentHeader || element.isTagsHeader ||
-        element.isBookmarkHeader || element.isHighlightsHeader -> VIEW_TYPE_COLLECTION_HEADER
+        element.isBookmarkHeader || element.isHighlightsHeader || element.isNotesHeader -> VIEW_TYPE_COLLECTION_HEADER
       element.isHeader -> VIEW_TYPE_HEADER
       element.isHighlightColor -> VIEW_TYPE_HIGHLIGHT_COLOR
       else -> VIEW_TYPE_ROW
@@ -208,9 +209,9 @@ class QuranListAdapter(
 
   private fun bindRow(vh: HeaderHolder, position: Int) {
     val holder = vh as ViewHolder
-    bindHeader(vh, position)
     val item = elements[position]
     val density = rowDensity
+    bindHeader(holder, position)
 
     with(holder) {
       val minH = dp(density.rowMinHeightDp)
@@ -262,13 +263,21 @@ class QuranListAdapter(
           number.visibility = View.GONE
         }
         item.imageResource == null -> {
-          title.typeface = defaultTitleTypeface
+          title.typeface = if (item.isUthmaniText) {
+            TypefaceManager.getUthmaniTypeface(context)
+          } else {
+            defaultTitleTypeface
+          }
           title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.titleSp)
           number.visibility = View.VISIBLE
           image.visibility = View.GONE
         }
         else -> {
-          title.typeface = defaultTitleTypeface
+          title.typeface = if (item.isUthmaniText) {
+            TypefaceManager.getUthmaniTypeface(context)
+          } else {
+            defaultTitleTypeface
+          }
           title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.titleSp)
           image.setImageResource(item.imageResource)
           if (item.imageFilterColorResource == null) {
@@ -469,10 +478,17 @@ class QuranListAdapter(
       holder.expandIcon.visibility = View.GONE
     }
 
-    holder.openIcon.visibility = if (item.tagId == null) View.GONE else View.VISIBLE
+    val isNotes = item.isNotesHeader
+    holder.openIcon.visibility = if (item.tagId != null || isNotes) View.VISIBLE else View.GONE
+    holder.openIcon.isClickable = !isNotes
+    holder.openIcon.isFocusable = !isNotes
+    holder.openIcon.importantForAccessibility =
+      if (isNotes) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    ViewCompat.setScreenReaderFocusable(holder.itemView, isNotes)
     holder.setChecked(isItemChecked(pos))
-    val clickableHeader = item.isCollapsible || item.tagId != null
+    val clickableHeader = item.isCollapsible || item.tagId != null || isNotes
     holder.setEnabled(clickableHeader && isEnabled(pos))
+    if (isNotes) holder.itemView.isLongClickable = false
   }
 
   private fun bindHighlightColor(holder: HighlightColorHolder, pos: Int) {
@@ -505,6 +521,7 @@ class QuranListAdapter(
         selected.isBookmark ||                // actual bookmarks
         selected.isReadingBookmark ||         // reading bookmarks
         selected.rowType == QuranRow.NONE ||  // the actual "current page"
+        selected.isNotesHeader ||
         selected.isHighlightsHeader ||        // the collapsible highlights header
         selected.isHighlightColor ||          // the five highlight colors
         selected.isHighlightedAyah ||         // a highlighted ayah inside a color's screen
@@ -537,6 +554,7 @@ class QuranListAdapter(
   }
 
   private inner class ViewHolder(itemView: View) : HeaderHolder(itemView) {
+    val defaultTitleTypeface = title.typeface
     val metadata: TextView = itemView.findViewById(R.id.metadata)
     val number: TextView = itemView.findViewById(R.id.suraNumber)
     val image: ImageView = itemView.findViewById(R.id.rowIcon)

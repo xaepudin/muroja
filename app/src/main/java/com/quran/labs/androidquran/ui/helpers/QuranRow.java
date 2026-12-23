@@ -27,11 +27,13 @@ public class QuranRow {
   public static final int TAGS_HEADER = 14;
   public static final int TADABBUR_NOTES = 15;
   public static final int STARTER_PACK_CARD = 16;
+  public static final int NOTES_HEADER = 17;
 
   public int sura;
   public int ayah;
   public int page;
   public String text;
+  public boolean isUthmaniText;
   public String metadata;
   public int rowType;
   public Integer imageResource;
@@ -59,6 +61,7 @@ public class QuranRow {
 
   public static class Builder {
     private String text;
+    private boolean isUthmaniText;
     private String metadata;
     private int sura;
     private int ayah;
@@ -88,6 +91,13 @@ public class QuranRow {
 
     public Builder withText(String text) {
       this.text = text;
+      this.isUthmaniText = false;
+      return this;
+    }
+
+    public Builder withUthmaniText(String text) {
+      this.text = text;
+      this.isUthmaniText = true;
       return this;
     }
 
@@ -192,14 +202,14 @@ public class QuranRow {
     }
 
     public QuranRow build() {
-      return new QuranRow(text, metadata, rowType, sura,
+      return new QuranRow(text, isUthmaniText, metadata, rowType, sura,
           ayah, page, imageResource, imageFilterColorResource, imageContentDescription, juzType,
           juzOverlayText, bookmarkId, tagId, bookmark, collectionId, dateAddedInMillis, itemCount,
           isCollapsible, isCollapsed, isReadOnlyCollection, highlightColor, readingBookmarkType);
     }
   }
 
-  private QuranRow(String text, String metadata, int rowType,
+  private QuranRow(String text, boolean isUthmaniText, String metadata, int rowType,
       int sura, int ayah, int page, Integer imageResource, Integer filterColorResource,
       String imageContentDescription, Integer juzType, String juzOverlayText, String bookmarkId,
       String tagId, Bookmark bookmark,
@@ -207,6 +217,7 @@ public class QuranRow {
                    boolean isCollapsible, boolean isCollapsed, boolean isReadOnlyCollection,
                    HighlightColor highlightColor, ReadingBookmarkType readingBookmarkType) {
     this.text = text;
+    this.isUthmaniText = isUthmaniText;
     this.rowType = rowType;
     this.sura = sura;
     this.ayah = ayah;
@@ -231,7 +242,11 @@ public class QuranRow {
   }
 
   public boolean isHeader() {
-    return rowType == HEADER || rowType == BOOKMARK_HEADER || rowType == HIGHLIGHTS_HEADER;
+    return rowType == HEADER || isBookmarkHeader() || isHighlightsHeader() || isNotesHeader();
+  }
+
+  public boolean isNotesHeader() {
+    return rowType == NOTES_HEADER;
   }
 
   public boolean isCollectionsHeader() {

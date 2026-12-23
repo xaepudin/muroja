@@ -2,7 +2,6 @@ package com.quran.labs.androidquran.model.bookmark
 
 import android.content.Context
 import android.net.Uri
-import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.quran.data.core.QuranInfo
@@ -25,6 +24,7 @@ import com.quran.labs.androidquran.fakes.FakePageProvider
 import com.quran.labs.androidquran.fakes.FakeReadingBookmarksDao
 import com.quran.labs.androidquran.fakes.FakeRecentPagesDao
 import com.quran.labs.androidquran.pages.data.madani.MadaniDataSource
+import com.quran.labs.androidquran.test.helpers.clearFileProviderCache
 import com.quran.labs.test.FakeSettings
 import com.quran.labs.androidquran.khatam.KhatamGoalType
 import com.quran.labs.androidquran.khatam.KhatamPlanRepository
@@ -153,7 +153,6 @@ class BookmarkImportExportModelTest {
       // they may fail for a different reason, at which point this helper needs updating.
     }
   }
-
   @Test
   fun testReadBookmarks() {
     val buffer = Buffer().writeUtf8(TAGS_JSON)
