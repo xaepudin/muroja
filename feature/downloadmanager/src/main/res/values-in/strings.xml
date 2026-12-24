@@ -19,4 +19,16 @@
   <string name="download_progress">Telah mengunduh %1$s / %2$s</string>
   <string name="download_sura_progress">Telah mengunduh %1$s / %2$s dari surat %3$d</string>
   <string name="download_sura_ayah_progress">Mengunduh surat %1$d ayat %2$d</string>
+
+  <plurals name="audio_manager_delete_surah_success">
+    <item quantity="other">Berhasil menghapus %1$d surah</item>
+  </plurals>
+  <plurals name="audio_manager_delete_surah_error">
+    <item quantity="other">Terjadi kesalahan saat menghapus %1$d surah</item>
+  </plurals>
+  <string name="audio_manager_database">Basis Data Audio</string>
+  <string name="audio_manager_database_download">Unduh basis data</string>
+  <string name="audio_manager_database_delete">Hapus basis data</string>
+  <string name="audio_manager_post_notifications_permission_title">Izinkan menampilkan notifikasi?</string>
+  <string name="audio_manager_post_notifications_permission_description">Izin ini hanya digunakan untuk memberi informasi status unduhan atau pemberitahuan saat berkas audio diperbarui otomatis.</string>
 </resources>

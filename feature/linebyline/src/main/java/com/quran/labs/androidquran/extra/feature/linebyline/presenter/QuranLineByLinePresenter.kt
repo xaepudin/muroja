@@ -63,8 +63,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -107,6 +110,8 @@ class QuranLineByLinePresenter @Inject constructor(
   // Int.MAX_VALUE = fully revealed.
   private val revealedHifzWords = MutableStateFlow<Map<SuraAyah, Int>>(emptyMap())
   private val peekingHifzAyah = MutableStateFlow<SuraAyah?>(null)
+  private val _hifzHapticFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+  val hifzHapticFlow: SharedFlow<Unit> = _hifzHapticFlow.asSharedFlow()
   private var hafizContinuousJob: Job? = null
 
   val hifzConfigFlow: StateFlow<LineHifzConfig>
@@ -323,10 +328,13 @@ class QuranLineByLinePresenter @Inject constructor(
         }
         if (targetPage != page) {
           readingEventPresenter.sendHifzCommand(targetPage, LineHifzCommand.REVEAL_NEXT_TAP)
+          _hifzHapticFlow.tryEmit(Unit)
           return
         }
       }
-      if (!revealNextPerPageOnTap(config)) {
+      if (revealNextPerPageOnTap(config)) {
+        _hifzHapticFlow.tryEmit(Unit)
+      } else {
         onClick()
       }
     } else {
@@ -351,6 +359,7 @@ class QuranLineByLinePresenter @Inject constructor(
           else -> Int.MAX_VALUE
         }
         revealedHifzWords.value = current + (tapped to nextCount)
+        _hifzHapticFlow.tryEmit(Unit)
       } else {
         onClick()
       }
@@ -424,18 +433,21 @@ class QuranLineByLinePresenter @Inject constructor(
           LineHifzCommand.HIDE_PREVIOUS_SWIPE
         }
         readingEventPresenter.sendHifzCommand(targetPage, command)
+        _hifzHapticFlow.tryEmit(Unit)
         return
       }
     }
-    performLocalHifzSwipe(isDown, config)
+    if (performLocalHifzSwipe(isDown, config)) {
+      _hifzHapticFlow.tryEmit(Unit)
+    }
   }
 
-  private suspend fun performLocalHifzSwipe(isDown: Boolean, config: LineHifzConfig) {
+  private suspend fun performLocalHifzSwipe(isDown: Boolean, config: LineHifzConfig): Boolean {
     stopHifzContinuousReveal()
     peekingHifzAyah.value = null
     val pageDetails = pageDetailsFetcher.await()
     val ordered = orderedPageAyahs(config)
-    if (ordered.isEmpty()) return
+    if (ordered.isEmpty()) return false
     val wordsByAyah = pageDetails.wordBounds.groupBy { SuraAyah(it.sura, it.ayah) }
     val current = revealedHifzWords.value
 
@@ -444,8 +456,9 @@ class QuranLineByLinePresenter @Inject constructor(
         val words = wordsByAyah[ayah]
         val total = words?.size ?: 1
         effectiveRevealedWords(ayah, total, !words.isNullOrEmpty(), config, current) < total
-      } ?: return
+      } ?: return false
       revealedHifzWords.value = current + (nextAyah to Int.MAX_VALUE)
+      return true
     } else {
       val lastRevealed = ordered.lastOrNull { ayah ->
         val words = wordsByAyah[ayah]
@@ -454,8 +467,9 @@ class QuranLineByLinePresenter @Inject constructor(
         val baseline = if (hasWordData) config.firstWordsCount.coerceIn(0, total) else 0
         val explicit = current[ayah] ?: 0
         explicit > baseline || (explicit > 0 && baseline >= total)
-      } ?: return
+      } ?: return false
       revealedHifzWords.value = current - lastRevealed
+      return true
     }
   }
 
@@ -576,6 +590,7 @@ class QuranLineByLinePresenter @Inject constructor(
     }
 
     hafizContinuousJob = scope.launch {
+      var stepIndex = 0
       while (isActive) {
         val currentConfig = readingEventPresenter.hifzConfigFlow.value
         if (!currentConfig.enabled || currentConfig.perPage != config.perPage) break
@@ -601,6 +616,10 @@ class QuranLineByLinePresenter @Inject constructor(
         val effective = effectiveRevealedWords(ayahToAdvance, total, hasWordData, currentConfig, current)
         val nextCount = if (hasWordData) (effective + 1).coerceAtMost(total) else Int.MAX_VALUE
         revealedHifzWords.value = current + (ayahToAdvance to nextCount)
+        if (stepIndex > 0) {
+          _hifzHapticFlow.tryEmit(Unit)
+        }
+        stepIndex++
         delay(HAFIZ_CONTINUOUS_DELAY_MS)
       }
       hafizContinuousJob = null
@@ -746,7 +765,11 @@ class QuranLineByLinePresenter @Inject constructor(
 
   suspend fun endSelection() {
     stopHifzContinuousReveal()
+    val wasPeeking = peekingHifzAyah.value != null
     peekingHifzAyah.value = null
+    if (wasPeeking) {
+      _hifzHapticFlow.tryEmit(Unit)
+    }
     val config = readingEventPresenter.hifzConfigFlow.value
     if (config.enabled) {
       if (config.isDualPage && config.dualPageUnified) {

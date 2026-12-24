@@ -15,7 +15,6 @@ object TypefaceManager {
 
   private var typeface: Typeface? = null
   private var arabicHeaderFooterTypeface: Typeface? = null
-  private var dyslexicTypeface: Typeface? = null
   private var meQuranTypeface: Typeface? = null
 
   @JvmStatic
@@ -46,14 +45,6 @@ object TypefaceManager {
 
   fun getTafseerTypeface(context: Context): Typeface {
     return requireNotNull(ResourcesCompat.getFont(context, R.font.kitab))
-  }
-
-  fun getDyslexicTypeface(context: Context): Typeface {
-    return dyslexicTypeface ?: run {
-      val instance = Typeface.createFromAsset(context.assets, "OpenDyslexic.otf")
-      dyslexicTypeface = instance
-      instance
-    }
   }
 
   fun getHeaderFooterTypeface(context: Context): Typeface {

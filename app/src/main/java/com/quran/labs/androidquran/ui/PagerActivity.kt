@@ -121,6 +121,7 @@ import com.quran.labs.androidquran.ui.fragment.JumpFragment
 import com.quran.labs.androidquran.ui.fragment.TabletFragment
 import com.quran.labs.androidquran.ui.fragment.TagBookmarkDialog.OnBookmarkTagsUpdateListener
 import com.quran.labs.androidquran.ui.fragment.TranslationFragment
+import com.quran.labs.androidquran.ui.translation.TranslationDisplaySheetWrapper
 import com.quran.labs.androidquran.ui.helpers.AyahSelectedListener
 import com.quran.labs.androidquran.ui.helpers.AyahTracker
 import com.quran.labs.androidquran.ui.helpers.JumpDestination
@@ -1456,16 +1457,9 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       updateHafizActionIcon()
     }
 
-    val translationStyle = menu.findItem(R.id.translation_view_style)
-    if (translationStyle != null) {
-      translationStyle.isVisible = showingTranslation
-      translationStyle.setTitle(
-        if (quranSettings.isTranslationModernMode) {
-          R.string.menu_translation_switch_classic
-        } else {
-          R.string.menu_translation_switch_modern
-        }
-      )
+    val translationDisplay = menu.findItem(R.id.translation_display_options)
+    if (translationDisplay != null) {
+      translationDisplay.isVisible = showingTranslation
     }
     return true
   }
@@ -1484,10 +1478,8 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     } else if (itemId == R.id.hafiz_mode) {
       toggleHafizMode()
       return true
-    } else if (itemId == R.id.translation_view_style) {
-      quranSettings.isTranslationModernMode = !quranSettings.isTranslationModernMode
-      invalidateOptionsMenu()
-      refreshQuranPages()
+    } else if (itemId == R.id.translation_display_options) {
+      showTranslationDisplaySheet()
       return true
     } else if (itemId == R.id.page_theme) {
       showPageThemeSheet()
@@ -3586,6 +3578,39 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
 
   private fun showPageThemeSheet() {
     showSheet(PageThemeSheetWrapper(this, quranSettings, onDismissed = ::dismissSheet))
+  }
+
+  private fun showTranslationDisplaySheet() {
+    showSheet(
+      TranslationDisplaySheetWrapper(
+        context = this,
+        quranSettings = quranSettings,
+        onSettingsChanged = ::refreshTranslationPages,
+        onDismissed = ::dismissSheet
+      )
+    )
+  }
+
+  private fun refreshTranslationPages(reloadVerses: Boolean) {
+    val pos = viewPager.currentItem
+    val start = if (pos == 0) 0 else pos - 1
+    val end = if (pos == pagerAdapter.count - 1) pos else pos + 1
+    for (i in start..end) {
+      val f = pagerAdapter.getFragmentIfExists(i)
+      if (reloadVerses) {
+        if (f is QuranPage) {
+          f.updateView()
+        }
+        if (f is TabletFragment) {
+          f.refresh()
+        }
+      } else {
+        when (f) {
+          is TranslationFragment -> f.refreshDisplayStyle()
+          is QuranPage -> f.updateView()
+        }
+      }
+    }
   }
 
   private fun showAyahBookmarkSheet(suraAyah: SuraAyah, endSuraAyah: SuraAyah = suraAyah) {

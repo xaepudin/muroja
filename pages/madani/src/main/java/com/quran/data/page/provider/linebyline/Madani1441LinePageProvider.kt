@@ -21,7 +21,7 @@ internal class Madani1441LinePageProvider : NewMadaniPageProvider() {
 
   override fun getPageContentType(): PageContentType = PageContentType.Line(174f / 1080, 174, true)
 
-  override fun getFallbackPageType(): String = "new_madani_1441"
+  override fun getFallbackPageType(): String = "new_madani"
 
   override fun pageType(): String = "madani_1441"
 }

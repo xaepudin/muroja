@@ -107,7 +107,6 @@ fun QuranPage(
         onDragCancel = { totalDragY = 0f },
         onDragEnd = {
           if (abs(totalDragY) >= minSwipePx) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             currentOnHifzSwipe(totalDragY > 0f)
           }
           totalDragY = 0f

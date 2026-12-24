@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="quran_sura_title">Surah %1$s</string>
+  <string name="autoquran_qaris_title">Qari</string>
+  <string name="autoquran_recently_played_title">Baru Diputar</string>
+  <string name="autoquran_no_matching_recording">Tidak ada rekaman yang cocok</string>
+</resources>

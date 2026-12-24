@@ -13,10 +13,10 @@ object PageAggregationModule {
   @Provides
   fun provideQuranPageProvider(
     providers: Map<@JvmSuppressWildcards String, @JvmSuppressWildcards PageProvider>,
-    @Named(DependencyInjectionConstants.CURRENT_PAGE_TYPE) pageType: String
+    @Named(DependencyInjectionConstants.CURRENT_PAGE_TYPE) pageType: String,
+    @Named(DependencyInjectionConstants.FALLBACK_PAGE_TYPE) fallbackPageType: String
   ): PageProvider {
-    // explicitly error if this doesn't exist, since it should never happen
-    return providers[pageType]!!
+    return providers[pageType] ?: providers[fallbackPageType] ?: providers.values.first()
   }
 
   @Provides

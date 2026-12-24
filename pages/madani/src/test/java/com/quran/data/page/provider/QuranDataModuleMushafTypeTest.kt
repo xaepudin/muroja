@@ -11,8 +11,6 @@ class QuranDataModuleMushafTypeTest {
     val mushafTypes = mapOf(
       "madani" to QuranDataModule.provideMadaniPageSet(),
       "new_madani" to QuranDataModule.provideNewMadaniPageSet(),
-      "new_madani_1441" to QuranDataModule.provideNewerNewMadaniPageSet(),
-      "new_madani_1439_lines" to QuranDataModule.provideNewerNewMadaniLinesPageSet(),
       "madani_1441_lines" to QuranDataModule.provideMadani1441LinesPageSet(),
       "shemerly" to QuranDataModule.provideShemerlyPageSet()
     ).mapValues { (_, pageProvider) -> pageProvider.mushafType() }
@@ -20,8 +18,6 @@ class QuranDataModuleMushafTypeTest {
     assertThat(mushafTypes).containsExactly(
       "madani", MushafType.MADANI_1405,
       "new_madani", MushafType.MADANI_1440,
-      "new_madani_1441", MushafType.MADANI_1440,
-      "new_madani_1439_lines", MushafType.MADANI_1440,
       "madani_1441_lines", MushafType.MADANI_1440,
       "shemerly", MushafType.SHEMERLY
     )

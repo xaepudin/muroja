@@ -717,6 +717,10 @@ public class QuranSettings implements PageThemeSettings {
     return prefs.getBoolean(Constants.PREF_AYAH_BEFORE_TRANSLATION, true);
   }
 
+  public void setWantArabicInTranslationView(boolean wantArabic) {
+    prefs.edit().putBoolean(Constants.PREF_AYAH_BEFORE_TRANSLATION, wantArabic).apply();
+  }
+
   public boolean wantDyslexicFontInTranslationView() {
     return prefs.getBoolean(Constants.PREF_USE_DYSLEXIC_FONT, false);
   }
@@ -750,6 +754,10 @@ public class QuranSettings implements PageThemeSettings {
   public int getTranslationTextSize() {
     return prefs.getInt(Constants.PREF_TRANSLATION_TEXT_SIZE,
         Constants.DEFAULT_TEXT_SIZE);
+  }
+
+  public void setTranslationTextSize(int size) {
+    prefs.edit().putInt(Constants.PREF_TRANSLATION_TEXT_SIZE, size).apply();
   }
 
   public int getLastPage() {

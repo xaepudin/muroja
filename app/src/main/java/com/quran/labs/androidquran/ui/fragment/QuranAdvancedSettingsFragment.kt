@@ -26,7 +26,6 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
-import com.quran.labs.androidquran.BuildConfig
 import com.quran.labs.androidquran.QuranAdvancedPreferenceActivity
 import com.quran.labs.androidquran.QuranApplication
 import com.quran.labs.androidquran.QuranImportActivity
@@ -42,19 +41,13 @@ import com.quran.labs.androidquran.ui.preference.DataListPreference
 import com.quran.labs.androidquran.ui.preference.MurojaPreferenceStyler
 import com.quran.labs.androidquran.ui.util.ToastCompat.makeText
 import com.quran.labs.androidquran.util.QuranFileUtils
-import com.quran.labs.androidquran.util.QuranScreenInfo
 import com.quran.labs.androidquran.util.QuranSettings
-import com.quran.labs.androidquran.util.QuranUtils
-import com.quran.labs.androidquran.util.RecordingLogTree
 import com.quran.labs.androidquran.util.StorageUtils
 import com.quran.labs.androidquran.util.StorageUtils.getAllStorageLocations
 import dev.zacsweers.metro.Inject
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
-import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.disposables.Disposable
-import io.reactivex.rxjava3.observers.DisposableMaybeObserver
 import io.reactivex.rxjava3.observers.DisposableSingleObserver
-import io.reactivex.rxjava3.schedulers.Schedulers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,16 +65,12 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
   private var dialog: Dialog? = null
   private var dismissActiveSheet: (() -> Unit)? = null
   private var exportSubscription: Disposable? = null
-  private var logsSubscription: Disposable? = null
 
   @Inject
   lateinit var bookmarkImportExportModel: BookmarkImportExportModel
 
   @Inject
   lateinit var quranFileUtils: QuranFileUtils
-
-  @Inject
-  lateinit var quranScreenInfo: QuranScreenInfo
 
   override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
     addPreferencesFromResource(R.xml.quran_advanced_preferences)
@@ -99,48 +88,6 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
       }
     }
 
-    val logsPref = findPreference<Preference>(Constants.PREF_LOGS)
-    if (BuildConfig.DEBUG || "beta" == BuildConfig.BUILD_TYPE) {
-      logsPref!!.onPreferenceClickListener =
-        Preference.OnPreferenceClickListener {
-          if (logsSubscription == null) {
-            logsSubscription = Observable.fromIterable(Timber.forest())
-              .filter { tree: Timber.Tree? -> tree is RecordingLogTree }
-              .firstElement()
-              .map { tree: Timber.Tree -> (tree as RecordingLogTree).getLogs() }
-              .map { logs: String ->
-                "${QuranUtils.getDebugInfo(appContext, quranScreenInfo)}\n\n$logs"
-              }
-              .subscribeOn(Schedulers.io())
-              .observeOn(AndroidSchedulers.mainThread())
-              .subscribeWith(object : DisposableMaybeObserver<String>() {
-                override fun onSuccess(logs: String) {
-                  val intent = Intent(Intent.ACTION_SEND)
-                  intent.type = "message/rfc822"
-                  intent.putExtra(
-                    Intent.EXTRA_EMAIL,
-                    arrayOf(appContext.getString(R.string.logs_email))
-                  )
-                  intent.putExtra(Intent.EXTRA_TEXT, logs)
-                  intent.putExtra(Intent.EXTRA_SUBJECT, "Logs")
-                  startActivity(
-                    Intent.createChooser(
-                      intent,
-                      appContext.getString(R.string.prefs_send_logs_title)
-                    )
-                  )
-                  logsSubscription = null
-                }
-
-                override fun onError(e: Throwable) {}
-                override fun onComplete() {}
-              })
-          }
-          true
-        }
-    } else {
-      removeAdvancePreference(logsPref)
-    }
     val importPref = findPreference<Preference>(Constants.PREF_IMPORT)
     importPref?.onPreferenceClickListener =
       Preference.OnPreferenceClickListener {
@@ -166,14 +113,7 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
     val exportPref = findPreference<Preference>(Constants.PREF_EXPORT)
     exportPref?.onPreferenceClickListener =
       Preference.OnPreferenceClickListener {
-        showExportDestinationDialog(context, isCsv = false)
-        true
-      }
-
-    val exportCSVPref = findPreference<Preference>(Constants.PREF_EXPORT_CSV)
-    exportCSVPref?.onPreferenceClickListener =
-      Preference.OnPreferenceClickListener {
-        showExportDestinationDialog(context, isCsv = true)
+        showExportDestinationDialog(context)
         true
       }
 
@@ -206,6 +146,7 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
         }
       }
     }
+    updateStorageCategoryVisibility()
   }
 
   override fun onCreateView(
@@ -243,7 +184,7 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
     super.onDisplayPreferenceDialog(preference)
   }
 
-  private fun showExportDestinationDialog(context: Context, isCsv: Boolean) {
+  private fun showExportDestinationDialog(context: Context) {
     val hostActivity = activity ?: return
     val options = listOf(
       MurojaSheetOption(
@@ -265,26 +206,22 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
     dismissActiveSheet?.invoke()
     dismissActiveSheet = MurojaOptionSheet.show(
       activity = hostActivity,
-      title = context.getString(
-        if (isCsv) R.string.prefs_export_csv_title else R.string.prefs_export_title
-      ),
-      subtitle = context.getString(
-        if (isCsv) R.string.prefs_export_csv_summary else R.string.prefs_export_summary
-      ),
+      title = context.getString(R.string.prefs_export_title),
+      subtitle = context.getString(R.string.prefs_export_summary),
       options = options
     ) { which ->
       dismissActiveSheet = null
       when (which) {
-        0 -> exportToDownloads(context, isCsv)
-        1 -> launchCreateDocumentPicker(isCsv)
-        2 -> exportAndShare(context, isCsv)
+        0 -> exportToDownloads(context)
+        1 -> launchCreateDocumentPicker()
+        2 -> exportAndShare(context)
       }
     }
   }
 
-  private fun exportToDownloads(context: Context, isCsv: Boolean) {
+  private fun exportToDownloads(context: Context) {
     if (exportSubscription != null) return
-    exportSubscription = bookmarkImportExportModel.exportBookmarksToDownloadsObservable(isCsv)
+    exportSubscription = bookmarkImportExportModel.exportBookmarksToDownloadsObservable(isCsv = false)
       .observeOn(AndroidSchedulers.mainThread())
       .subscribeWith(object : DisposableSingleObserver<String>() {
         override fun onSuccess(fileName: String) {
@@ -304,30 +241,22 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
       })
   }
 
-  private fun launchCreateDocumentPicker(isCsv: Boolean) {
+  private fun launchCreateDocumentPicker() {
     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
       addCategory(Intent.CATEGORY_OPENABLE)
-      type = if (isCsv) "text/csv" else "application/json"
-      putExtra(Intent.EXTRA_TITLE, bookmarkImportExportModel.defaultExportFileName(isCsv))
+      type = "application/json"
+      putExtra(Intent.EXTRA_TITLE, bookmarkImportExportModel.defaultExportFileName(isCsv = false))
     }
-    startActivityForResult(
-      intent,
-      if (isCsv) REQUEST_CODE_EXPORT_CSV else REQUEST_CODE_EXPORT_JSON
-    )
+    startActivityForResult(intent, REQUEST_CODE_EXPORT_JSON)
   }
 
-  private fun exportAndShare(context: Context, isCsv: Boolean) {
+  private fun exportAndShare(context: Context) {
     if (exportSubscription != null) return
-    val observable = if (isCsv) {
-      bookmarkImportExportModel.exportBookmarksCSVObservable()
-    } else {
-      bookmarkImportExportModel.exportBookmarksObservable()
-    }
-    exportSubscription = observable
+    exportSubscription = bookmarkImportExportModel.exportBookmarksObservable()
       .observeOn(AndroidSchedulers.mainThread())
       .subscribeWith(object : DisposableSingleObserver<Uri>() {
         override fun onSuccess(uri: Uri) {
-          onBookmarkExportSuccess(uri, context, isCsv)
+          onBookmarkExportSuccess(uri, context)
           exportSubscription = null
         }
 
@@ -339,8 +268,8 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
       })
   }
 
-  private fun onBookmarkExportSuccess(uri: Uri, context: Context, isCsv: Boolean = false) {
-    val shareIntent = createShareIntent(uri, isCsv)
+  private fun onBookmarkExportSuccess(uri: Uri, context: Context) {
+    val shareIntent = createShareIntent(uri)
     val intents = appContext.packageManager
       .queryIntentActivities(shareIntent, 0)
     if (intents.size > 1) {
@@ -367,18 +296,17 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
     }
   }
 
-  private fun createShareIntent(uri: Uri, isCsv: Boolean = false): Intent {
+  private fun createShareIntent(uri: Uri): Intent {
     val shareIntent = Intent(Intent.ACTION_SEND)
     shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     shareIntent.putExtra(Intent.EXTRA_STREAM, uri)
     shareIntent.clipData = ClipData.newRawUri(null, uri)
-    shareIntent.setDataAndType(uri, if (isCsv) "text/csv" else "application/json")
+    shareIntent.setDataAndType(uri, "application/json")
     return shareIntent
   }
 
   override fun onDestroy() {
     exportSubscription?.dispose()
-    logsSubscription?.dispose()
     dialog?.dismiss()
     dismissActiveSheet?.invoke()
     dismissActiveSheet = null
@@ -401,11 +329,10 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
           startActivity(intent)
         }
       }
-      REQUEST_CODE_EXPORT_JSON, REQUEST_CODE_EXPORT_CSV -> {
-        val isCsv = requestCode == REQUEST_CODE_EXPORT_CSV
+      REQUEST_CODE_EXPORT_JSON -> {
         val currentContext = context ?: return
         exportSubscription?.dispose()
-        exportSubscription = bookmarkImportExportModel.exportBookmarksToUriObservable(uri, isCsv)
+        exportSubscription = bookmarkImportExportModel.exportBookmarksToUriObservable(uri, isCsv = false)
           .observeOn(AndroidSchedulers.mainThread())
           .subscribeWith(object : DisposableSingleObserver<Uri>() {
             override fun onSuccess(savedUri: Uri) {
@@ -427,17 +354,20 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
     }
   }
 
+  private fun updateStorageCategoryVisibility() {
+    val storageCategory = findPreference<PreferenceGroup>("murojaStorageCategory") ?: return
+    val hasVisibleChild = (0 until storageCategory.preferenceCount).any {
+      storageCategory.getPreference(it).isVisible
+    }
+    storageCategory.isVisible = hasVisibleChild
+  }
+
   private fun removeAdvancePreference(preference: Preference?) {
     if (preference != null) {
       val parent = preference.parent
         ?: findPreference<PreferenceGroup>(Constants.PREF_ADVANCED_QURAN_SETTINGS)
       parent?.removePreference(preference)
-      if (parent != null && parent.key == "murojaStorageCategory") {
-        val hasVisibleChild = (0 until parent.preferenceCount).any {
-          parent.getPreference(it).isVisible
-        }
-        parent.isVisible = hasVisibleChild
-      }
+      updateStorageCategoryVisibility()
     }
   }
 
@@ -625,6 +555,5 @@ class QuranAdvancedSettingsFragment : PreferenceFragmentCompat() {
   companion object {
     private const val REQUEST_CODE_IMPORT = 1
     private const val REQUEST_CODE_EXPORT_JSON = 2
-    private const val REQUEST_CODE_EXPORT_CSV = 3
   }
 }

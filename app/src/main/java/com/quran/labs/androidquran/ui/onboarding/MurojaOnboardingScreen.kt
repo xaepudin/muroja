@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +71,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quran.labs.androidquran.R
+import com.quran.labs.androidquran.ui.preference.AppLanguageOption
 import com.quran.labs.androidquran.ui.util.TypefaceManager
+import com.quran.labs.androidquran.util.QuranUtils
 import java.util.Locale
 
 data class OnboardingDownloadUiState(
@@ -105,7 +108,9 @@ fun MurojaOnboardingScreen(
   val onEmerald = if (isDark) Color(0xFF081C13) else Color(0xFFFFFFFF)
   val amber = if (isDark) Color(0xFFE8AB4C) else Color(0xFFC47F1B)
 
-  var selectedTab by remember { mutableIntStateOf(0) }
+  var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+  val activeLangCode = QuranUtils.getCurrentLocale().language.lowercase(Locale.ROOT)
+  val isIndonesian = activeLangCode == "id" || activeLangCode == "in"
   val tabLabels = listOf(
     stringResource(R.string.onboarding_tab_hifz),
     stringResource(R.string.onboarding_tab_library),
@@ -170,25 +175,45 @@ fun MurojaOnboardingScreen(
       }
 
       if (!isBusyDownloading) {
-        TextButton(
-          onClick = {
-            if (isReplayMode) {
-              onFinishReplay()
-            } else if (selectedTab < 3) {
-              selectedTab = 3
-            } else if (needsDownload) {
-              onSkipDownload()
-            } else {
-              onFinishReplay()
-            }
-          }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-          Text(
-            text = stringResource(R.string.onboarding_skip),
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = muted
+          OnboardingLanguageToggle(
+            isIndonesian = isIndonesian,
+            surfaceSoft = surfaceSoft,
+            surface = surface,
+            ink = ink,
+            muted = muted,
+            emerald = emerald,
+            onSelectLanguage = { option ->
+              val currentlyIndonesian = isIndonesian
+              val wantIndonesian = option == AppLanguageOption.INDONESIAN
+              if (currentlyIndonesian != wantIndonesian) {
+                AppLanguageOption.apply(option)
+              }
+            }
           )
+          TextButton(
+            onClick = {
+              if (isReplayMode) {
+                onFinishReplay()
+              } else if (selectedTab < 3) {
+                selectedTab = 3
+              } else if (needsDownload) {
+                onSkipDownload()
+              } else {
+                onFinishReplay()
+              }
+            }
+          ) {
+            Text(
+              text = stringResource(R.string.onboarding_skip),
+              fontSize = 13.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = muted
+            )
+          }
         }
       }
     }
@@ -394,6 +419,51 @@ fun MurojaOnboardingScreen(
               color = muted
             )
           }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun OnboardingLanguageToggle(
+  isIndonesian: Boolean,
+  surfaceSoft: Color,
+  surface: Color,
+  ink: Color,
+  muted: Color,
+  emerald: Color,
+  onSelectLanguage: (AppLanguageOption) -> Unit
+) {
+  Surface(
+    shape = RoundedCornerShape(10.dp),
+    color = surfaceSoft
+  ) {
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.padding(3.dp)
+    ) {
+      val options = listOf(
+        Triple("EN", !isIndonesian, AppLanguageOption.ENGLISH),
+        Triple("ID", isIndonesian, AppLanguageOption.INDONESIAN)
+      )
+      options.forEach { (label, selected, option) ->
+        Surface(
+          shape = RoundedCornerShape(7.dp),
+          color = if (selected) surface else Color.Transparent,
+          shadowElevation = if (selected) 1.dp else 0.dp,
+          modifier = Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .clickable(role = Role.RadioButton) { onSelectLanguage(option) }
+        ) {
+          Text(
+            text = label,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) emerald else muted,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+          )
         }
       }
     }

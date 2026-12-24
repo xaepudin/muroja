@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -70,8 +71,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -85,7 +84,6 @@ import com.quran.labs.androidquran.data.Constants
 import com.quran.labs.androidquran.data.ListRowDensity
 import com.quran.labs.androidquran.ui.util.TypefaceManager
 import com.quran.labs.androidquran.util.QuranSettings
-import com.quran.labs.androidquran.util.QuranUtils
 import com.quran.mobile.feature.pagetheme.PageTheme
 import com.quran.mobile.feature.pagetheme.PageThemeConstants
 import kotlin.math.roundToInt
@@ -95,7 +93,6 @@ enum class SettingsSection(@StringRes val titleRes: Int) {
   ROOT(R.string.menu_settings),
   READING(R.string.settings_hub_reading),
   HOME(R.string.settings_hub_home),
-  TRANSLATIONS(R.string.settings_hub_translations),
   AUDIO(R.string.settings_hub_audio),
   GUIDE(R.string.settings_hub_guide)
 }
@@ -103,6 +100,7 @@ enum class SettingsSection(@StringRes val titleRes: Int) {
 @Immutable
 data class MurojaSettingsUiState(
   val appTheme: String,
+  val appLanguage: AppLanguageOption,
   val pageTheme: String,
   val pageAppearance: String,
   val isNightPage: Boolean,
@@ -123,10 +121,6 @@ data class MurojaSettingsUiState(
   val lockOrientation: Boolean,
   val landscapeOrientation: Boolean,
   val activeTranslationsCount: Int,
-  val ayahBeforeTranslation: Boolean,
-  val useDyslexicFont: Boolean,
-  val ayahTextSize: Int,
-  val translationTextSize: Int,
   val preferStreaming: Boolean,
   val downloadAmountValue: String,
   val listRowDensity: String,
@@ -134,7 +128,6 @@ data class MurojaSettingsUiState(
   val showJuzTab: Boolean,
   val hifzDeadlinesEnabled: Boolean,
   val suraTranslatedName: Boolean,
-  val isArabicUi: Boolean,
   val showSyncAccount: Boolean
 ) {
   val matchAppTheme: Boolean
@@ -148,6 +141,7 @@ data class MurojaSettingsUiState(
       context: Context,
       settings: QuranSettings,
       showPageType: Boolean,
+      pageTypeLabel: String,
       showOrientationOptions: Boolean,
       showSyncAccount: Boolean
     ): MurojaSettingsUiState {
@@ -156,6 +150,7 @@ data class MurojaSettingsUiState(
       return MurojaSettingsUiState(
         appTheme = prefs.getString(Constants.PREF_APP_THEME, Constants.THEME_DEFAULT)
           ?: Constants.THEME_DEFAULT,
+        appLanguage = AppLanguageOption.current(),
         pageTheme = settings.pageTheme,
         pageAppearance = settings.pageAppearance,
         isNightPage = settings.isNightMode,
@@ -170,7 +165,7 @@ data class MurojaSettingsUiState(
         hasOldBackgroundOption = settings.hasOldBackgroundOption(),
         useOldBackground = settings.useOldBackground(),
         showPageType = showPageType,
-        pageTypeLabel = settings.pageType.replaceFirstChar { it.uppercaseChar() },
+        pageTypeLabel = pageTypeLabel,
         overlayPageInfo = prefs.getBoolean(Constants.PREF_OVERLAY_PAGE_INFO, true),
         displayMarkerPopup = prefs.getBoolean(Constants.PREF_DISPLAY_MARKER_POPUP, true),
         highlightBookmarks = prefs.getBoolean(Constants.PREF_HIGHLIGHT_BOOKMARKS, true),
@@ -182,14 +177,6 @@ data class MurojaSettingsUiState(
         lockOrientation = prefs.getBoolean(Constants.PREF_LOCK_ORIENTATION, false),
         landscapeOrientation = prefs.getBoolean(Constants.PREF_LANDSCAPE_ORIENTATION, false),
         activeTranslationsCount = settings.activeTranslations.size,
-        ayahBeforeTranslation = prefs.getBoolean(Constants.PREF_AYAH_BEFORE_TRANSLATION, true),
-        useDyslexicFont = prefs.getBoolean(Constants.PREF_USE_DYSLEXIC_FONT, false),
-        ayahTextSize = prefs.getInt(Constants.PREF_AYAH_TEXT_SIZE, Constants.DEFAULT_TEXT_SIZE)
-          .coerceIn(14, 40),
-        translationTextSize = prefs.getInt(
-          Constants.PREF_TRANSLATION_TEXT_SIZE,
-          Constants.DEFAULT_TEXT_SIZE
-        ).coerceIn(12, 40),
         preferStreaming = prefs.getBoolean(Constants.PREF_PREFER_STREAMING, false),
         downloadAmountValue = prefs.getString(Constants.PREF_DOWNLOAD_AMOUNT, "1") ?: "1",
         listRowDensity = prefs.getString(Constants.PREF_LIST_ROW_DENSITY, "standard") ?: "standard",
@@ -197,7 +184,6 @@ data class MurojaSettingsUiState(
         showJuzTab = settings.isShowJuzTab,
         hifzDeadlinesEnabled = settings.isHifzDeadlinesEnabled,
         suraTranslatedName = prefs.getBoolean(Constants.PREF_SURA_TRANSLATED_NAME, false),
-        isArabicUi = QuranUtils.getCurrentLocale().language == "ar",
         showSyncAccount = showSyncAccount
       )
     }
@@ -208,15 +194,16 @@ data class MurojaSettingsUiState(
 interface MurojaSettingsCallbacks {
   fun onSelectSection(section: SettingsSection)
   fun onAppThemeChanged(themeValue: String)
+  fun onPickAppLanguage()
   fun onPagePaperSelected(paper: String)
   fun onMatchAppThemeChanged(matchAppTheme: Boolean)
   fun onNightTextBrightnessChanged(brightness: Int)
   fun onNightBackgroundBrightnessChanged(brightness: Int)
   fun onUseOldBackgroundChanged(useOldBackground: Boolean)
   fun onToggleBooleanPref(key: String, checked: Boolean)
-  fun onIntPrefChanged(key: String, value: Int)
   fun onStringPrefChanged(key: String, value: String)
-  fun onToggleArabicUi(enabled: Boolean)
+  fun onPickListRowDensity()
+  fun onPickAudioPlaybackMode()
   fun onOpenPageType()
   fun onOpenTranslations()
   fun onOpenAudioManager()
@@ -329,12 +316,6 @@ fun MurojaSettingsScreen(
         SettingsSection.ROOT -> SettingsRootHub(state, colors, metrics, callbacks)
         SettingsSection.READING -> ReadingSubScreen(state, colors, metrics, callbacks)
         SettingsSection.HOME -> HomeLayoutSubScreen(state, colors, metrics, callbacks)
-        SettingsSection.TRANSLATIONS -> TranslationsSubScreen(
-          state,
-          colors,
-          metrics,
-          callbacks
-        )
         SettingsSection.AUDIO -> AudioSubScreen(state, colors, metrics, callbacks)
         SettingsSection.GUIDE -> GuideSubScreen(colors, metrics, callbacks)
       }
@@ -389,6 +370,16 @@ private fun SettingsRootHub(
     SectionKicker(stringResource(R.string.settings_hub_section_preferences), colors)
     SettingsCard(colors) {
       HubRow(
+        icon = IconLanguage,
+        title = stringResource(R.string.settings_app_language_title),
+        value = stringResource(state.appLanguage.labelRes),
+        accentIcon = true,
+        colors = colors,
+        metrics = metrics,
+        onClick = callbacks::onPickAppLanguage
+      )
+      CardDivider(colors)
+      HubRow(
         icon = QuranIcons.MenuBook,
         title = stringResource(R.string.settings_hub_reading),
         accentIcon = true,
@@ -408,11 +399,16 @@ private fun SettingsRootHub(
       CardDivider(colors)
       HubRow(
         icon = QuranIcons.Translate,
-        title = stringResource(R.string.settings_hub_translations),
+        title = stringResource(R.string.prefs_translations),
+        value = if (state.activeTranslationsCount > 0) {
+          stringResource(R.string.settings_hub_active_count, state.activeTranslationsCount)
+        } else {
+          ""
+        },
         accentIcon = true,
         colors = colors,
         metrics = metrics,
-        onClick = { callbacks.onSelectSection(SettingsSection.TRANSLATIONS) }
+        onClick = callbacks::onOpenTranslations
       )
       CardDivider(colors)
       HubRow(
@@ -865,119 +861,6 @@ private fun ReadingSubScreen(
 }
 
 @Composable
-private fun TranslationsSubScreen(
-  state: MurojaSettingsUiState,
-  colors: SettingsColors,
-  metrics: SettingsRowMetrics,
-  callbacks: MurojaSettingsCallbacks
-) {
-  val arabicFont = rememberArabicPreviewFont()
-  var liveAyahSize by remember(state.ayahTextSize) { mutableIntStateOf(state.ayahTextSize) }
-  var liveTranslationSize by remember(state.translationTextSize) {
-    mutableIntStateOf(state.translationTextSize)
-  }
-
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .verticalScroll(rememberScrollState())
-      .navigationBarsPadding()
-      .padding(horizontal = 16.dp, vertical = 14.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp)
-  ) {
-    SettingsCard(colors) {
-      ActionRow(
-        title = stringResource(R.string.prefs_translations),
-        value = if (state.activeTranslationsCount > 0) {
-          stringResource(R.string.settings_hub_active_count, state.activeTranslationsCount)
-        } else {
-          ""
-        },
-        colors = colors,
-        metrics = metrics,
-        onClick = callbacks::onOpenTranslations
-      )
-      CardDivider(colors)
-      ToggleRow(
-        title = stringResource(R.string.prefs_ayah_before_translation_title),
-        checked = state.ayahBeforeTranslation,
-        colors = colors,
-        metrics = metrics,
-        onCheckedChange = {
-          callbacks.onToggleBooleanPref(Constants.PREF_AYAH_BEFORE_TRANSLATION, it)
-        }
-      )
-      CardDivider(colors)
-      ToggleRow(
-        title = stringResource(R.string.prefs_use_dyslexic_font_title),
-        checked = state.useDyslexicFont,
-        colors = colors,
-        metrics = metrics,
-        onCheckedChange = { callbacks.onToggleBooleanPref(Constants.PREF_USE_DYSLEXIC_FONT, it) }
-      )
-    }
-
-    SectionKicker(stringResource(R.string.settings_hub_section_text_size), colors)
-    SettingsCard(colors) {
-      Column(modifier = Modifier.padding(14.dp)) {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(SwatchShape)
-            .background(colors.canvas)
-            .border(1.dp, colors.stroke, SwatchShape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-          Text(
-            text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
-            fontFamily = arabicFont,
-            fontSize = liveAyahSize.coerceIn(14, 34).sp,
-            lineHeight = (liveAyahSize.coerceIn(14, 34) * 1.55f).sp,
-            color = colors.textPrimary,
-            textAlign = TextAlign.End,
-            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Rtl),
-            modifier = Modifier.fillMaxWidth()
-          )
-          Text(
-            text = stringResource(R.string.settings_hub_preview_translation),
-            fontSize = liveTranslationSize.coerceIn(12, 28).sp,
-            lineHeight = (liveTranslationSize.coerceIn(12, 28) * 1.35f).sp,
-            color = colors.textMuted,
-            modifier = Modifier.fillMaxWidth()
-          )
-        }
-
-        Spacer(Modifier.height(12.dp))
-        CompactSliderRow(
-          title = stringResource(R.string.prefs_ayah_text_title),
-          value = liveAyahSize,
-          valueLabel = stringResource(R.string.settings_hub_size_pt, liveAyahSize),
-          range = 14f..40f,
-          colors = colors,
-          onValueChange = { liveAyahSize = it },
-          onValueChangeFinished = {
-            callbacks.onIntPrefChanged(Constants.PREF_AYAH_TEXT_SIZE, liveAyahSize)
-          }
-        )
-        Spacer(Modifier.height(8.dp))
-        CompactSliderRow(
-          title = stringResource(R.string.prefs_translation_text_title),
-          value = liveTranslationSize,
-          valueLabel = stringResource(R.string.settings_hub_size_pt, liveTranslationSize),
-          range = 12f..40f,
-          colors = colors,
-          onValueChange = { liveTranslationSize = it },
-          onValueChangeFinished = {
-            callbacks.onIntPrefChanged(Constants.PREF_TRANSLATION_TEXT_SIZE, liveTranslationSize)
-          }
-        )
-      }
-    }
-  }
-}
-
-@Composable
 private fun AudioSubScreen(
   state: MurojaSettingsUiState,
   colors: SettingsColors,
@@ -992,33 +875,19 @@ private fun AudioSubScreen(
       .padding(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp)
   ) {
-    SectionKicker(stringResource(R.string.settings_hub_section_playback), colors)
-    SettingsCard(colors) {
-      ChoiceRow(
-        title = stringResource(R.string.settings_hub_audio_download),
-        selected = !state.preferStreaming,
-        colors = colors,
-        metrics = metrics,
-        onClick = { callbacks.onToggleBooleanPref(Constants.PREF_PREFER_STREAMING, false) }
-      )
-      CardDivider(colors)
-      ChoiceRow(
-        title = stringResource(R.string.settings_hub_audio_stream),
-        selected = state.preferStreaming,
-        colors = colors,
-        metrics = metrics,
-        onClick = { callbacks.onToggleBooleanPref(Constants.PREF_PREFER_STREAMING, true) }
-      )
-    }
-
-    SectionKicker(stringResource(R.string.settings_hub_section_downloads), colors)
     SettingsCard(colors) {
       ActionRow(
-        title = stringResource(R.string.prefs_audio_manager),
-        value = "",
+        title = stringResource(R.string.settings_hub_audio_playback_mode),
+        value = stringResource(
+          if (state.preferStreaming) {
+            R.string.settings_hub_audio_stream
+          } else {
+            R.string.settings_hub_audio_download
+          }
+        ),
         colors = colors,
         metrics = metrics,
-        onClick = callbacks::onOpenAudioManager
+        onClick = callbacks::onPickAudioPlaybackMode
       )
       CardDivider(colors)
       ActionRow(
@@ -1027,6 +896,14 @@ private fun AudioSubScreen(
         colors = colors,
         metrics = metrics,
         onClick = callbacks::onPickDownloadAmount
+      )
+      CardDivider(colors)
+      ActionRow(
+        title = stringResource(R.string.prefs_audio_manager),
+        value = "",
+        colors = colors,
+        metrics = metrics,
+        onClick = callbacks::onOpenAudioManager
       )
     }
   }
@@ -1039,9 +916,6 @@ private fun HomeLayoutSubScreen(
   metrics: SettingsRowMetrics,
   callbacks: MurojaSettingsCallbacks
 ) {
-  val densityEntries = stringArrayResource(R.array.list_row_density_entries)
-  val densityValues = stringArrayResource(R.array.list_row_density_values)
-
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -1050,22 +924,15 @@ private fun HomeLayoutSubScreen(
       .padding(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp)
   ) {
-    SectionKicker(stringResource(R.string.prefs_list_row_density_title), colors)
     SettingsCard(colors) {
-      densityValues.forEachIndexed { index, value ->
-        if (index > 0) CardDivider(colors)
-        ChoiceRow(
-          title = densityEntries.getOrElse(index) { value },
-          selected = state.listRowDensity == value,
-          colors = colors,
-          metrics = metrics,
-          onClick = { callbacks.onStringPrefChanged(Constants.PREF_LIST_ROW_DENSITY, value) }
-        )
-      }
-    }
-
-    SectionKicker(stringResource(R.string.settings_hub_section_home_screen), colors)
-    SettingsCard(colors) {
+      ActionRow(
+        title = stringResource(R.string.prefs_list_row_density_title),
+        value = listRowDensityLabel(state.listRowDensity),
+        colors = colors,
+        metrics = metrics,
+        onClick = callbacks::onPickListRowDensity
+      )
+      CardDivider(colors)
       ToggleRow(
         title = stringResource(R.string.prefs_show_khatam_plan_title),
         checked = state.showKhatamPlan,
@@ -1096,14 +963,6 @@ private fun HomeLayoutSubScreen(
         colors = colors,
         metrics = metrics,
         onCheckedChange = { callbacks.onToggleBooleanPref(Constants.PREF_SURA_TRANSLATED_NAME, it) }
-      )
-      CardDivider(colors)
-      ToggleRow(
-        title = stringResource(R.string.prefs_use_arabic_title),
-        checked = state.isArabicUi,
-        colors = colors,
-        metrics = metrics,
-        onCheckedChange = callbacks::onToggleArabicUi
       )
     }
   }
@@ -1209,6 +1068,7 @@ private fun HubRow(
   accentIcon: Boolean,
   colors: SettingsColors,
   metrics: SettingsRowMetrics,
+  value: String = "",
   onClick: () -> Unit
 ) {
   Row(
@@ -1230,6 +1090,17 @@ private fun HubRow(
       overflow = TextOverflow.Ellipsis,
       modifier = Modifier.weight(1f)
     )
+    if (value.isNotEmpty()) {
+      Spacer(Modifier.width(8.dp))
+      Text(
+        text = value,
+        fontSize = metrics.valueSize,
+        color = colors.textMuted,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 180.dp)
+      )
+    }
     Spacer(Modifier.width(4.dp))
     Icon(
       imageVector = QuranIcons.ChevronRight,
@@ -1271,7 +1142,9 @@ private fun ActionRow(
         text = value,
         fontSize = metrics.valueSize,
         color = colors.textMuted,
-        maxLines = 1
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 180.dp)
       )
     }
     Spacer(Modifier.width(4.dp))
@@ -1281,56 +1154,6 @@ private fun ActionRow(
       tint = colors.textMuted,
       modifier = Modifier.size(18.dp)
     )
-  }
-}
-
-@Composable
-private fun ChoiceRow(
-  title: String,
-  selected: Boolean,
-  colors: SettingsColors,
-  metrics: SettingsRowMetrics,
-  onClick: () -> Unit
-) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier
-      .fillMaxWidth()
-      .heightIn(min = metrics.minHeight)
-      .clickable(role = Role.RadioButton, onClick = onClick)
-      .padding(horizontal = 14.dp, vertical = metrics.verticalPadding)
-  ) {
-    Text(
-      text = title,
-      fontSize = metrics.titleSize,
-      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-      color = if (selected) colors.accent else colors.textPrimary,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f)
-    )
-    Spacer(Modifier.width(12.dp))
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier = Modifier
-        .size(20.dp)
-        .clip(CircleShape)
-        .background(if (selected) colors.accent else Color.Transparent)
-        .border(
-          width = if (selected) 0.dp else 1.5.dp,
-          color = if (selected) Color.Transparent else colors.textMuted.copy(alpha = 0.45f),
-          shape = CircleShape
-        )
-    ) {
-      if (selected) {
-        Icon(
-          imageVector = QuranIcons.Check,
-          contentDescription = null,
-          tint = Color.White,
-          modifier = Modifier.size(13.dp)
-        )
-      }
-    }
   }
 }
 
@@ -1477,6 +1300,43 @@ private fun downloadAmountLabel(value: String): String {
   val values = stringArrayResource(R.array.download_amount_preference_values)
   val index = values.indexOf(value).coerceAtLeast(0)
   return entries.getOrElse(index) { value }
+}
+
+@Composable
+private fun listRowDensityLabel(value: String): String {
+  val entries = stringArrayResource(R.array.list_row_density_entries)
+  val values = stringArrayResource(R.array.list_row_density_values)
+  val index = values.indexOf(value).coerceAtLeast(0)
+  return entries.getOrElse(index) { value }
+}
+
+private val IconLanguage: ImageVector by lazy {
+  ImageVector.Builder(
+    name = "AppLanguage",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+  ).apply {
+    path(
+      fill = null,
+      stroke = SolidColor(Color.Black),
+      strokeLineWidth = 1.9f,
+      strokeLineCap = StrokeCap.Round,
+      strokeLineJoin = StrokeJoin.Round
+    ) {
+      moveTo(12f, 3f)
+      arcTo(9f, 9f, 0f, true, true, 11.99f, 3f)
+      close()
+      moveTo(3.6f, 9f); lineTo(20.4f, 9f)
+      moveTo(3.6f, 15f); lineTo(20.4f, 15f)
+      moveTo(12f, 3f)
+      curveTo(14.5f, 5.7f, 15.8f, 8.7f, 15.8f, 12f)
+      curveTo(15.8f, 15.3f, 14.5f, 18.3f, 12f, 21f)
+      curveTo(9.5f, 18.3f, 8.2f, 15.3f, 8.2f, 12f)
+      curveTo(8.2f, 8.7f, 9.5f, 5.7f, 12f, 3f)
+    }
+  }.build()
 }
 
 private val IconAutoTheme: ImageVector by lazy {
