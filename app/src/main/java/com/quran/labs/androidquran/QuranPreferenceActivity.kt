@@ -17,7 +17,6 @@ class QuranPreferenceActivity : AppCompatActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     setContentView(R.layout.preferences)
-    window.setBackgroundDrawable(null)
 
     val root = findViewById<ViewGroup>(R.id.root)
     ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
