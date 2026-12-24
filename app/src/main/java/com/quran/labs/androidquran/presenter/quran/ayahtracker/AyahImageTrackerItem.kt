@@ -204,12 +204,14 @@ open class AyahImageTrackerItem @JvmOverloads constructor(
   override fun revealNextHafizPageAyah(page: Int): Boolean {
     if (this.page != page || !ayahView.isHafizModeEnabled) return false
     ayahView.revealNextHafizPageAyah()
+    ayahView.performHafizHaptic()
     return true
   }
 
   override fun hidePreviousHafizPageAyah(page: Int): Boolean {
     if (this.page != page || !ayahView.isHafizModeEnabled) return false
     ayahView.hidePreviousHafizPageAyah()
+    ayahView.performHafizHaptic()
     return true
   }
 

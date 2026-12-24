@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="prefs_page_theme_title">Tema halaman</string>
+  <string name="prefs_old_background_title">Latar belakang klasik</string>
   <string name="prefs_night_mode_text_brightness_title">Kecerahan teks</string>
   <string name="prefs_night_mode_background_brightness_title">Kecerahan latar belakang</string>
+  <string name="page_theme_sepia">Sepia</string>
+  <string name="theme_light">Terang</string>
+  <string name="theme_dark">Gelap</string>
+  <string name="page_theme_match_app">Ikuti tema aplikasi</string>
+  <string name="page_theme_match_app_summary">Gelap saat aplikasi dalam mode gelap</string>
+  <string name="page_theme_close">Tutup</string>
 </resources>

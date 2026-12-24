@@ -614,6 +614,7 @@ public class HighlightingImageView extends AppCompatImageView {
     if (hafizPeekingAyahKey != null) {
       hafizPeekingAyahKey = null;
       invalidateHafizCovers();
+      performHafizHaptic();
     }
   }
 
@@ -663,6 +664,7 @@ public class HighlightingImageView extends AppCompatImageView {
           } else {
             revealNextHafizWord(targetSura, targetAyah);
           }
+          performHafizHaptic();
           revealed = true;
         }
         if (revealed) {
@@ -1040,7 +1042,7 @@ public class HighlightingImageView extends AppCompatImageView {
     }
   }
 
-  private void performHafizHaptic() {
+  public void performHafizHaptic() {
     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
   }
 

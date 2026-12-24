@@ -101,6 +101,12 @@ class TranslationFragment : Fragment(), AyahInteractionHandler, QuranPage,
     }
   }
 
+  fun refreshDisplayStyle() {
+    if (isAdded) {
+      mainView.updateView(quranSettings)
+    }
+  }
+
   override fun getAyahTracker(): AyahTracker {
     return ayahTrackerPresenter
   }

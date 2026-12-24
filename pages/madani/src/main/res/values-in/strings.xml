@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="new_madani_title">Mushaf Madinah (1421)</string>
+  <string name="new_madani_description">Mushaf Madinah cetakan 1421 H dari Kompleks Percetakan Al-Qur\'an Raja Fahd.</string>
+
+  <string name="newer_new_madani_title">Mushaf Madinah (1440)</string>
+  <string name="newer_new_madani_description">Mushaf Madinah cetakan 1440 H dari Kompleks Percetakan Al-Qur\'an Raja Fahd.</string>
+
+  <string name="newer_new_madani_lines_title">Mushaf Madinah (1439) - optimal untuk layar besar</string>
+  <string name="newer_new_madani_lines_description">Mushaf Madinah cetakan 1439 H dari Kompleks Percetakan Al-Qur\'an Raja Fahd.</string>
+
+  <string name="madani_1441_lines_title">Mushaf Madinah (1441) - optimal untuk layar besar</string>
+  <string name="madani_1441_lines_description">Mushaf Madinah cetakan 1441 H dari Kompleks Percetakan Al-Qur\'an Raja Fahd.</string>
+
+  <string name="shemerly_title">Mushaf Syamarli</string>
+  <string name="shemerly_description">Mushaf cetakan Syamarli yang populer di Mesir dan beberapa negara lainnya.</string>
+
+  <string name="tajweed_title">Mushaf Tajwid</string>
+  <string name="tajweed_description">Mushaf dengan pewarnaan hukum tajwid.</string>
+</resources>

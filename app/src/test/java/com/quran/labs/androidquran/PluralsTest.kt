@@ -49,7 +49,7 @@ class PluralsTest {
     val locales = context.assets.locales.filter { it.isNotEmpty() }
 
     assertThat(plurals).isNotEmpty()
-    assertThat(locales).contains("ar")
+    assertThat(locales).containsAtLeast("ar", "in")
 
     val failures = locales.flatMap { locale ->
       val resources = resourcesFor(locale)

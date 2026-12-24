@@ -5,6 +5,7 @@ import com.quran.data.constant.DependencyInjectionConstants
 import com.quran.data.dao.Settings
 import com.quran.data.di.AppScope
 import com.quran.data.model.PageAppearance
+import com.quran.data.source.PageProvider
 import com.quran.labs.androidquran.data.Constants
 import com.quran.mobile.feature.pagetheme.PageThemeConstants
 import dev.zacsweers.metro.Inject
@@ -25,8 +26,13 @@ import kotlinx.coroutines.flow.shareIn
 @SingleIn(AppScope::class)
 class SettingsImpl @Inject constructor(
   private val quranSettings: QuranSettings,
-  @param:Named(DependencyInjectionConstants.FALLBACK_PAGE_TYPE) private val fallbackPageType: String
+  @param:Named(DependencyInjectionConstants.FALLBACK_PAGE_TYPE) private val fallbackPageType: String,
+  private val pageProviders: Map<@JvmSuppressWildcards String, @JvmSuppressWildcards PageProvider>
 ) : Settings {
+  constructor(
+    quranSettings: QuranSettings,
+    fallbackPageType: String
+  ) : this(quranSettings, fallbackPageType, emptyMap())
   private val scope = MainScope()
 
   private val preferencesFlow =
@@ -105,7 +111,13 @@ class SettingsImpl @Inject constructor(
   override suspend fun pageType(): String = currentPageType()
 
   internal fun currentPageType(): String {
-    return quranSettings.pageType ?: fallbackPageType.also { quranSettings.pageType = it }
+    val stored = quranSettings.pageType
+    val isSupported = stored != null && (pageProviders.isEmpty() || stored in pageProviders)
+    return if (isSupported) {
+      stored
+    } else {
+      fallbackPageType.also { quranSettings.pageType = it }
+    }
   }
 
   override fun pageTypeFlow(): Flow<String> {

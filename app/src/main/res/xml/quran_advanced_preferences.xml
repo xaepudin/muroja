@@ -18,11 +18,6 @@
         android:key="@string/prefs_import"
         android:title="@string/prefs_import_title"
         app:iconSpaceReserved="false"/>
-
-    <Preference
-        android:key="@string/prefs_export_csv"
-        android:title="@string/prefs_export_csv_title"
-        app:iconSpaceReserved="false"/>
   </PreferenceCategory>
 
   <PreferenceCategory
@@ -38,11 +33,6 @@
     <Preference
         android:key="syncDiagnostics"
         android:title="@string/quran_sync_diagnostics"
-        app:iconSpaceReserved="false"/>
-
-    <Preference
-        android:key="@string/prefs_send_logs"
-        android:title="@string/prefs_send_logs_title"
         app:iconSpaceReserved="false"/>
   </PreferenceCategory>
 </PreferenceScreen>

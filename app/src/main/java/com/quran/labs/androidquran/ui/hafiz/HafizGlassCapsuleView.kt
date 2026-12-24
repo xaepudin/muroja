@@ -1,5 +1,6 @@
 package com.quran.labs.androidquran.ui.hafiz
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -108,11 +110,8 @@ internal fun modeLabelRes(mode: HafizPracticeMode): Int = when (mode) {
 /**
  * Option A Glass Capsule floating toolbar.
  *
- * - Collapsed pebble: Circular progress ring (tap to expand) + interactive Mode picker chip
- *   (`● Muraja'ah ▾` -> switches mode directly in 1 tap!).
- * - Expanded capsule: Progress ring (tap to collapse), mode-colored Hero (`Undo` + `Next`),
- *   `Eye` first-word hint toggle (eye-off when off, open eye when on), 1-tap `Flag`
- *   (long-press opens review), `Options`, and 1-tap `Exit Hifz`.
+ * - Collapsed: `[ayah count] [mode] [undo & next] [close] [expand/collapse]`
+ * - Expanded: `[ayah count] [settings] [flag] [help] [undo & next] [close] [expand/collapse]`
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -180,6 +179,7 @@ fun HafizGlassCapsuleBar(
   val collapseDesc = stringResource(
     if (state.collapsed) R.string.hafiz_mini_expand else R.string.hafiz_mini_collapse
   )
+  val view = LocalView.current
 
   var modeMenuExpanded by remember { mutableStateOf(false) }
 
@@ -328,8 +328,9 @@ fun HafizGlassCapsuleBar(
           if (isCollapsed) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(5.dp)
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+              // Mode picker chip
               Box {
                 Row(
                   modifier = Modifier
@@ -409,43 +410,18 @@ fun HafizGlassCapsuleBar(
                 }
               }
 
-              // Primary step action kept prominent even when collapsed
+              // Compact Undo & Next ayah/word pill right next to Close
               val isRestartAction = state.allRevealed && !state.hasNextTargetPage
-              Box(
-                modifier = Modifier
-                  .size(32.dp)
-                  .clip(CircleShape)
-                  .background(modeAccent)
-                  .combinedClickable(
-                    role = Role.Button,
-                    onClick = onStepForward,
-                    onLongClick = onStepLongPress
-                  )
-                  .semantics { contentDescription = stepLabel },
-                contentAlignment = Alignment.Center
-              ) {
-                StepActionGlyph(
-                  tint = Color.White,
-                  isRestart = isRestartAction,
-                  modifier = Modifier.size(15.dp)
-                )
-              }
-            }
-          } else {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-              // Center Hero Group: Undo (long-press hides all) + Step Reveal
+              val undoDesc = stringResource(R.string.hafiz_step_undo)
+              val undoActive = state.canUndo || state.firstWordsCount > 0
               Row(
                 modifier = Modifier
                   .clip(RoundedCornerShape(999.dp))
                   .background(modeAccent)
                   .padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
               ) {
-                val undoDesc = stringResource(R.string.hafiz_step_undo)
-                val undoActive = state.canUndo || state.firstWordsCount > 0
                 Box(
                   modifier = Modifier
                     .size(28.dp)
@@ -455,8 +431,14 @@ fun HafizGlassCapsuleBar(
                     .combinedClickable(
                       enabled = undoActive,
                       role = Role.Button,
-                      onClick = onUndo,
-                      onLongClick = onUndoLongPress
+                      onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onUndo()
+                      },
+                      onLongClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onUndoLongPress()
+                      }
                     )
                     .semantics { contentDescription = undoDesc },
                   contentAlignment = Alignment.Center
@@ -464,73 +446,55 @@ fun HafizGlassCapsuleBar(
                   UndoGlyph(tint = Color.White, modifier = Modifier.size(13.dp))
                 }
 
-                Row(
+                Box(
                   modifier = Modifier
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(999.dp))
+                    .size(28.dp)
+                    .clip(CircleShape)
                     .combinedClickable(
                       role = Role.Button,
-                      onClick = onStepForward,
-                      onLongClick = onStepLongPress
+                      onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onStepForward()
+                      },
+                      onLongClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onStepLongPress()
+                      }
                     )
-                    .padding(start = 8.dp, end = 9.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    .semantics { contentDescription = stepLabel },
+                  contentAlignment = Alignment.Center
                 ) {
-                  Text(
-                    text = stepLabel,
-                    color = Color.White,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                  )
-                  Text(
-                    text = if (state.allRevealed && !state.hasNextTargetPage) "↻" else "→",
-                    color = Color.White,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
+                  StepActionGlyph(
+                    tint = Color.White,
+                    isRestart = isRestartAction,
+                    modifier = Modifier.size(15.dp)
                   )
                 }
               }
-
-              // First-word hint toggle: eye-off when off, open eye when on
-              val allowHints = state.practiceMode.allowFirstWords
-              val hintActive = allowHints && state.firstWordsCount > 0
-              val hintBg = if (hintActive) {
-                modeAccent.copy(alpha = if (isDark) 0.22f else 0.14f)
-              } else {
-                btnBg
-              }
-              val hintBorder = if (hintActive) modeAccent.copy(alpha = 0.45f) else Color.Transparent
-              val hintTint = when {
-                !allowHints -> mutedInk
-                hintActive -> modeAccent
-                else -> inkColor
-              }
-              val hintDesc = if (hintActive) {
-                stringResource(R.string.hafiz_hint_first_word)
-              } else {
-                stringResource(R.string.hafiz_hint_off)
-              }
+            }
+          } else {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              // 1. Settings gear
               Box(
                 modifier = Modifier
                   .size(32.dp)
                   .clip(CircleShape)
-                  .background(hintBg)
-                  .border(1.dp, hintBorder, CircleShape)
-                  .alpha(if (allowHints) 1f else 0.42f)
-                  .clickable(role = Role.Button, onClick = onCycleFirstWords)
-                  .semantics { contentDescription = hintDesc },
+                  .background(btnBg)
+                  .clickable(role = Role.Button, onClick = onOpenOptions),
                 contentAlignment = Alignment.Center
               ) {
-                EyeGlyph(
-                  tint = hintTint,
-                  slashed = !hintActive,
-                  modifier = Modifier.size(15.dp)
+                Icon(
+                  imageVector = QuranIcons.Settings,
+                  contentDescription = stringResource(R.string.hafiz_options_title),
+                  tint = inkColor,
+                  modifier = Modifier.size(17.dp)
                 )
               }
 
-              // Optional 1-tap Flag Mistake (long-press opens full review sheet)
+              // 2. Optional 1-tap Flag Mistake (long-press opens full review sheet)
               if (state.showFlagButton) {
                 val hasFlags = state.flaggedCountOnPage > 0
                 val flagDesc = stringResource(R.string.hafiz_flag_ayah_action)
@@ -571,29 +535,114 @@ fun HafizGlassCapsuleBar(
                 }
               }
 
-              // Subtle divider
-              Box(
-                modifier = Modifier
-                  .width(1.dp)
-                  .height(16.dp)
-                  .background(inkColor.copy(alpha = 0.14f))
-              )
-
-              // Options gear
+              // 3. Help / First-word hint toggle (eye-off when off, open eye when on)
+              val allowHints = state.practiceMode.allowFirstWords
+              val hintActive = allowHints && state.firstWordsCount > 0
+              val hintBg = if (hintActive) {
+                modeAccent.copy(alpha = if (isDark) 0.22f else 0.14f)
+              } else {
+                btnBg
+              }
+              val hintBorder = if (hintActive) modeAccent.copy(alpha = 0.45f) else Color.Transparent
+              val hintTint = when {
+                !allowHints -> mutedInk
+                hintActive -> modeAccent
+                else -> inkColor
+              }
+              val hintDesc = if (hintActive) {
+                stringResource(R.string.hafiz_hint_first_word)
+              } else {
+                stringResource(R.string.hafiz_hint_off)
+              }
               Box(
                 modifier = Modifier
                   .size(32.dp)
                   .clip(CircleShape)
-                  .background(btnBg)
-                  .clickable(role = Role.Button, onClick = onOpenOptions),
+                  .background(hintBg)
+                  .border(1.dp, hintBorder, CircleShape)
+                  .alpha(if (allowHints) 1f else 0.42f)
+                  .clickable(role = Role.Button) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onCycleFirstWords()
+                  }
+                  .semantics { contentDescription = hintDesc },
                 contentAlignment = Alignment.Center
               ) {
-                Icon(
-                  imageVector = QuranIcons.Settings,
-                  contentDescription = stringResource(R.string.hafiz_options_title),
-                  tint = inkColor,
-                  modifier = Modifier.size(17.dp)
+                EyeGlyph(
+                  tint = hintTint,
+                  slashed = !hintActive,
+                  modifier = Modifier.size(15.dp)
                 )
+              }
+
+              // 4. Hero Group: Undo (long-press hides all) + Next ayah/word alongside Close
+              Row(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(999.dp))
+                  .background(modeAccent)
+                  .padding(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                val undoDesc = stringResource(R.string.hafiz_step_undo)
+                val undoActive = state.canUndo || state.firstWordsCount > 0
+                Box(
+                  modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (undoActive) 0.16f else 0.06f))
+                    .alpha(if (undoActive) 1f else 0.4f)
+                    .combinedClickable(
+                      enabled = undoActive,
+                      role = Role.Button,
+                      onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onUndo()
+                      },
+                      onLongClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onUndoLongPress()
+                      }
+                    )
+                    .semantics { contentDescription = undoDesc },
+                  contentAlignment = Alignment.Center
+                ) {
+                  UndoGlyph(tint = Color.White, modifier = Modifier.size(13.dp))
+                }
+
+                Row(
+                  modifier = Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .combinedClickable(
+                      role = Role.Button,
+                      onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onStepForward()
+                      },
+                      onLongClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onStepLongPress()
+                      }
+                    )
+                    .padding(start = 7.dp, end = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                  Text(
+                    text = stepLabel,
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = if (state.allRevealed && !state.hasNextTargetPage) "↻" else "→",
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
               }
             }
           }

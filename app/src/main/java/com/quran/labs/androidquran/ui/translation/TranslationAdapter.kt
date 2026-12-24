@@ -80,7 +80,6 @@ internal class TranslationAdapter(
   private var cardStrokeColor: Int = 0x1F000000
   private var isNightMode: Boolean = false
   private var useModernMode: Boolean = true
-  private var wantDyslexicFont: Boolean = false
   private val density: Float = context.resources.displayMetrics.density
   private val cardCornerRadiusPx: Float = 14f * density
   private val cardStrokeWidthPx: Int = (1f * density).toInt().coerceAtLeast(1)
@@ -230,7 +229,6 @@ internal class TranslationAdapter(
     this.ayahFontSize = quranSettings.ayahTextSize
     this.translationFontSize = quranSettings.translationTextSize
     this.useModernMode = quranSettings.isTranslationModernMode
-    this.wantDyslexicFont = quranSettings.wantDyslexicFontInTranslationView()
     isNightMode = quranSettings.isNightMode
     if (isNightMode) {
       val textBrightness = quranSettings.pageTextBrightness
@@ -581,9 +579,6 @@ internal class TranslationAdapter(
               }
             } else {
               holder.text.layoutDirection = View.LAYOUT_DIRECTION_INHERIT
-              if (wantDyslexicFont) {
-                holder.text.typeface = TypefaceManager.getDyslexicTypeface(context)
-              }
             }
 
             holder.text.movementMethod = LinkMovementMethod.getInstance()

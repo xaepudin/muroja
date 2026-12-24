@@ -3,10 +3,8 @@ package com.quran.data.page.provider
 import com.quran.common.upgrade.LocalDataUpgrade
 import com.quran.common.upgrade.PreferencesUpgrade
 import com.quran.data.constant.DependencyInjectionConstants
-import com.quran.data.page.provider.linebyline.LineNewMadaniPageProvider
 import com.quran.data.page.provider.linebyline.Madani1441LinePageProvider
 import com.quran.data.page.provider.newmadani.NewMadaniPageProvider
-import com.quran.data.page.provider.newmadani.NewerNewMadaniPageProvider
 import com.quran.data.page.provider.shemerly.ShemerlyPageProvider
 import com.quran.data.pageinfo.mapper.AyahMapper
 import com.quran.data.pageinfo.mapper.IdentityAyahMapper
@@ -48,22 +46,6 @@ object QuranDataModule {
   @StringKey("new_madani")
   fun provideNewMadaniPageSet(): PageProvider {
     return NewMadaniPageProvider()
-  }
-
-  @JvmStatic
-  @Provides
-  @IntoMap
-  @StringKey("new_madani_1441")
-  fun provideNewerNewMadaniPageSet(): PageProvider {
-    return NewerNewMadaniPageProvider()
-  }
-
-  @JvmStatic
-  @Provides
-  @IntoMap
-  @StringKey("new_madani_1439_lines")
-  fun provideNewerNewMadaniLinesPageSet(): PageProvider {
-    return LineNewMadaniPageProvider()
   }
 
   @JvmStatic

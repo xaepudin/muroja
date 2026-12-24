@@ -8,12 +8,10 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.core.os.LocaleListCompat
 import androidx.fragment.app.Fragment
 import androidx.preference.PreferenceManager
 import com.quran.data.source.PageProvider
@@ -27,6 +25,7 @@ import com.quran.labs.androidquran.ui.TranslationManagerActivity
 import com.quran.labs.androidquran.ui.common.MurojaOptionSheet
 import com.quran.labs.androidquran.ui.common.MurojaSheetOption
 import com.quran.labs.androidquran.ui.onboarding.MurojaOnboardingActivity
+import com.quran.labs.androidquran.ui.preference.AppLanguageOption
 import com.quran.labs.androidquran.ui.preference.KEY_KEEP_NAVIGATION_BAR
 import com.quran.labs.androidquran.ui.preference.KEY_SHOW_JUZ_TAB
 import com.quran.labs.androidquran.ui.preference.KEY_SHOW_KHATAM_PLAN
@@ -143,10 +142,16 @@ class QuranSettingsFragment : Fragment() {
     val ctx = context ?: return
     val app = ctx.applicationContext as QuranApplication
     val settings = QuranSettings.getInstance(ctx)
+    val pageTypeKey = settings.pageType
+    val resolvedPageTypeLabel = pageTypeKey
+      ?.let { pageTypes[it] }
+      ?.let { ctx.getString(it.getPreviewTitle()).substringBefore(" - ").trim() }
+      ?: pageTypeKey.orEmpty()
     uiState.value = MurojaSettingsUiState.read(
       context = ctx,
       settings = settings,
       showPageType = pageTypes.size >= 2,
+      pageTypeLabel = resolvedPageTypeLabel,
       showOrientationOptions = OrientationLockUtils.isOrientationLockSupported(resources.configuration),
       showSyncAccount = app.quranSyncManager.isConfigured
     )
@@ -170,6 +175,31 @@ class QuranSettingsFragment : Fragment() {
         .putString(Constants.PREF_APP_THEME, themeValue)
         .apply()
       ThemeUtil.setTheme(themeValue)
+    }
+
+    override fun onPickAppLanguage() {
+      val host = activity ?: return
+      val current = uiState.value?.appLanguage ?: AppLanguageOption.current()
+      val entries = AppLanguageOption.entries
+      val options = entries.map { option ->
+        MurojaSheetOption(
+          title = getString(option.labelRes),
+          selected = option == current
+        )
+      }
+      dismissActiveSheet?.invoke()
+      dismissActiveSheet = MurojaOptionSheet.show(
+        activity = host,
+        title = getString(R.string.settings_app_language_title),
+        options = options
+      ) { index ->
+        dismissActiveSheet = null
+        val picked = entries.getOrNull(index) ?: return@show
+        if (picked != current) {
+          updateState { it.copy(appLanguage = picked) }
+          AppLanguageOption.apply(picked)
+        }
+      }
     }
 
     override fun onPagePaperSelected(paper: String) {
@@ -271,28 +301,11 @@ class QuranSettingsFragment : Fragment() {
           Constants.PREF_SPLIT_PAGE_AND_TRANSLATION -> s.copy(splitPageAndTranslation = checked)
           Constants.PREF_LOCK_ORIENTATION -> s.copy(lockOrientation = checked)
           Constants.PREF_LANDSCAPE_ORIENTATION -> s.copy(landscapeOrientation = checked)
-          Constants.PREF_AYAH_BEFORE_TRANSLATION -> s.copy(ayahBeforeTranslation = checked)
-          Constants.PREF_USE_DYSLEXIC_FONT -> s.copy(useDyslexicFont = checked)
           Constants.PREF_PREFER_STREAMING -> s.copy(preferStreaming = checked)
           KEY_SHOW_KHATAM_PLAN -> s.copy(showKhatamPlan = checked)
           KEY_SHOW_JUZ_TAB -> s.copy(showJuzTab = checked)
           Constants.PREF_HIFZ_DEADLINES_ENABLED -> s.copy(hifzDeadlinesEnabled = checked)
           Constants.PREF_SURA_TRANSLATED_NAME -> s.copy(suraTranslatedName = checked)
-          else -> s
-        }
-      }
-    }
-
-    override fun onIntPrefChanged(key: String, value: Int) {
-      val ctx = context ?: return
-      PreferenceManager.getDefaultSharedPreferences(ctx)
-        .edit()
-        .putInt(key, value)
-        .apply()
-      updateState { s ->
-        when (key) {
-          Constants.PREF_AYAH_TEXT_SIZE -> s.copy(ayahTextSize = value)
-          Constants.PREF_TRANSLATION_TEXT_SIZE -> s.copy(translationTextSize = value)
           else -> s
         }
       }
@@ -313,18 +326,51 @@ class QuranSettingsFragment : Fragment() {
       }
     }
 
-    override fun onToggleArabicUi(enabled: Boolean) {
-      updateState { it.copy(isArabicUi = enabled) }
-      val localeList = if (!enabled) {
-        val locales = LocaleListCompat.getDefault()
-        val tags = locales.toLanguageTags().split(",")
-          .filter { it != "ar" && !it.startsWith("ar-") }
-        val tagString = tags.joinToString(",").ifEmpty { "en" }
-        LocaleListCompat.forLanguageTags(tagString)
-      } else {
-        LocaleListCompat.forLanguageTags("ar-EG")
+    override fun onPickListRowDensity() {
+      val host = activity ?: return
+      val entries = resources.getStringArray(R.array.list_row_density_entries)
+      val values = resources.getStringArray(R.array.list_row_density_values)
+      val current = uiState.value?.listRowDensity ?: "standard"
+      val options = values.indices.map { i ->
+        MurojaSheetOption(
+          title = entries.getOrElse(i) { values[i] },
+          selected = values[i] == current
+        )
       }
-      AppCompatDelegate.setApplicationLocales(localeList)
+      dismissActiveSheet?.invoke()
+      dismissActiveSheet = MurojaOptionSheet.show(
+        activity = host,
+        title = getString(R.string.prefs_list_row_density_title),
+        options = options
+      ) { index ->
+        dismissActiveSheet = null
+        val picked = values.getOrNull(index) ?: return@show
+        onStringPrefChanged(Constants.PREF_LIST_ROW_DENSITY, picked)
+      }
+    }
+
+    override fun onPickAudioPlaybackMode() {
+      val host = activity ?: return
+      val preferStreaming = uiState.value?.preferStreaming ?: false
+      val options = listOf(
+        MurojaSheetOption(
+          title = getString(R.string.settings_hub_audio_download),
+          selected = !preferStreaming
+        ),
+        MurojaSheetOption(
+          title = getString(R.string.settings_hub_audio_stream),
+          selected = preferStreaming
+        )
+      )
+      dismissActiveSheet?.invoke()
+      dismissActiveSheet = MurojaOptionSheet.show(
+        activity = host,
+        title = getString(R.string.settings_hub_audio_playback_mode),
+        options = options
+      ) { index ->
+        dismissActiveSheet = null
+        onToggleBooleanPref(Constants.PREF_PREFER_STREAMING, index == 1)
+      }
     }
 
     override fun onOpenPageType() {

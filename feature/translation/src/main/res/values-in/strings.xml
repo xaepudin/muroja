@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="translations">Terjemahan</string>
+  <string name="more_translations">Terjemahan Lainnya</string>
+  <string name="need_translation">Anda belum mengunduh terjemahan atau tafsir apa pun.</string>
+  <string name="get_translations">Unduh Terjemahan</string>
+  <string name="next">Berikutnya</string>
+  <string name="previous">Sebelumnya</string>
+</resources>

@@ -120,6 +120,9 @@
   <string name="about_contributors">Contributors</string>
   <string name="about_contributors_summary">A list of people who contributed to the development of Quran for Android</string>
   <string name="about_contributors_url" translatable="false">https://github.com/quran/quran_android/blob/main/CONTRIBUTORS.md</string>
+  <string name="about_version_format">Version %1$s</string>
+  <string name="about_source_code">Source code</string>
+  <string name="about_open_source_hint">Tap any library to view its repository</string>
 
   <!-- help -->
   <string name="help_title">Frequently Asked Questions</string>
@@ -398,16 +401,16 @@
   <string name="coachmark_got_it">Got it</string>
   <string name="coachmark_shown_once">Shown once</string>
   <string name="coachmark_search_title">Search your Quranic space</string>
-  <string name="coachmark_search">Search by phonetic sound (\"lakum dinukum\"), jump to 2:255, or search your own notes &amp; collections.</string>
-  <string name="coachmark_khatam_plan">Track a calm 30-Juz Khatam here at your own pace. Tap Start or Map anytime.</string>
+  <string name="coachmark_search">Search how an ayah sounds (\"lakum dinukum\"), jump to 2:255, or find your notes &amp; collections.</string>
+  <string name="coachmark_khatam_plan">Track your 30-Juz Khatam here. Tap Set up to begin, or Map to jump to any Juz.</string>
   <string name="coachmark_hifz_start_title">Start Hifz Mode</string>
-  <string name="coachmark_hifz_start_body">Tap the eye icon anytime to mask ayahs and practice memorization directly on the Mushaf.</string>
-  <string name="coachmark_hifz_gestures_title">Hifz gestures on the Mushaf</string>
-  <string name="coachmark_hifz_gestures">Tap the mode pill to switch modes, tap ‹ to expand controls, and gestures adapt to your mode or Custom settings.</string>
+  <string name="coachmark_hifz_start_body">Tap the eye icon above to hide ayahs and start practicing memorization (Hifz).</string>
+  <string name="coachmark_hifz_gestures_title">Hifz Mode Controls</string>
+  <string name="coachmark_hifz_gestures">Tap the mode label below to switch practice modes, or tap ‹ to expand more controls.</string>
   <string name="coachmark_mushaf_hold_title">Make this Mushaf yours</string>
-  <string name="coachmark_mushaf_hold">Hold any ayah to add a Tadabbur note, save to a collection, or add to Hifz.</string>
+  <string name="coachmark_mushaf_hold">Press and hold any ayah to add a Tadabbur note, save to a collection, or practice in Hifz.</string>
   <string name="coachmark_tadabbur_dot_title">Tadabbur reflection on this ayah</string>
-  <string name="coachmark_tadabbur_dot">Tap the amber dot on an ayah number to open your Tadabbur reflection.</string>
+  <string name="coachmark_tadabbur_dot">Tap the amber dot on an ayah number to read your Tadabbur note.</string>
   <string name="prefs_app_guide_title">Welcome tour &amp; interactive Hifz preview</string>
   <string name="prefs_app_guide_summary">Revisit Muroja\'s personal Quranic space guide</string>
   <string name="prefs_reset_tips_title">Reset contextual tips</string>
@@ -1298,7 +1301,18 @@
   <string name="settings_hub_section_storage">Storage &amp; diagnostics</string>
   <string name="settings_hub_audio_download">Download</string>
   <string name="settings_hub_audio_stream">Stream</string>
+  <string name="settings_hub_audio_playback_mode">Playback mode</string>
   <string name="settings_hub_active_count">%1$d active</string>
   <string name="settings_hub_size_pt">%1$d pt</string>
   <string name="settings_hub_preview_translation">In the name of Allah, the Entirely Merciful, the Especially Merciful.</string>
+  <string name="settings_app_language_title">App language</string>
+  <string name="settings_app_language_system">System default</string>
+  <string name="settings_app_language_english">English</string>
+  <string name="settings_app_language_indonesian">Bahasa Indonesia</string>
+
+  <!-- Ayah-Translation Page Display Sheet -->
+  <string name="translation_display_options_title">Display options</string>
+  <string name="translation_display_view_style">View style</string>
+  <string name="translation_display_style_modern">Modern</string>
+  <string name="translation_display_style_classic">Classic</string>
 </resources>

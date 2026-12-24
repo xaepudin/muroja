@@ -6,5 +6,6 @@
   <string name="qarilist_gapless">Berkelanjutan</string>
   <string name="qarilist_gapped">Tidak Berkesinambungan</string>
   <string name="qarilist_selected">Terpilih</string>
-  <string name="qarilist_dismiss">Bubar</string>
+  <string name="qarilist_dismiss">Tutup</string>
+  <string name="qarilist_search_hint">Cari</string>
 </resources>
