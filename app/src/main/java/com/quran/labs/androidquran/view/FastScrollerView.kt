@@ -61,6 +61,7 @@ class FastScrollerView @JvmOverloads constructor(
   private var recyclerView: RecyclerView? = null
   private var sectionLabelProvider: ((Int) -> String?)? = null
   private var scrollFraction = 0f
+  private var lastDrawnThumbTopY = Float.NaN
   private var isDragging = false
   private var activeLabel: String? = null
   private var bottomExtraInset = 0f
@@ -101,17 +102,26 @@ class FastScrollerView @JvmOverloads constructor(
   private fun updateFractionFromRecyclerView() {
     val rv = recyclerView ?: return
     if (!isScrollable()) {
-      visibility = GONE
+      if (visibility != GONE) {
+        visibility = GONE
+      }
       return
     }
-    visibility = VISIBLE
+    if (visibility != VISIBLE) {
+      visibility = VISIBLE
+    }
     val range = rv.computeVerticalScrollRange() - rv.computeVerticalScrollExtent()
-    scrollFraction = if (range > 0) {
+    val nextFraction = if (range > 0) {
       (rv.computeVerticalScrollOffset().toFloat() / range.toFloat()).coerceIn(0f, 1f)
     } else {
       0f
     }
-    invalidate()
+    scrollFraction = nextFraction
+    val nextThumbY = thumbTopY()
+    if (lastDrawnThumbTopY.isNaN() || kotlin.math.abs(nextThumbY - lastDrawnThumbTopY) >= 0.5f) {
+      lastDrawnThumbTopY = nextThumbY
+      invalidate()
+    }
   }
 
   private fun trackTop(): Float = verticalInset

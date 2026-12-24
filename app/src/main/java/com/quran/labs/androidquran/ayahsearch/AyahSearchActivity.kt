@@ -12,13 +12,12 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageButton
-import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -216,6 +215,8 @@ class AyahSearchActivity : AppCompatActivity() {
   private var allResults: List<AyahSearchResult> = emptyList()
   private var translationsLoadedForQuery: String? = null
   private var suppressTextWatcher = false
+  private var quickJumpContentSet = false
+  private var libraryResultsContentSet = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -396,16 +397,7 @@ class AyahSearchActivity : AppCompatActivity() {
     }
 
     quickJumpCompose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-    quickJumpCompose.setContent {
-      val target = quickJumpState.value
-      QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
-        if (target != null) {
-          Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp)) {
-            QuickJumpBanner(target = target, onClick = { openQuickJump(target) })
-          }
-        }
-      }
-    }
+    quickJumpCompose.visibility = View.GONE
 
     initialStateCompose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
     initialStateCompose.setContent {
@@ -447,6 +439,27 @@ class AyahSearchActivity : AppCompatActivity() {
     }
 
     libraryResultsCompose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+    libraryResultsCompose.visibility = View.GONE
+  }
+
+  private fun ensureQuickJumpContent() {
+    if (quickJumpContentSet) return
+    quickJumpContentSet = true
+    quickJumpCompose.setContent {
+      val target = quickJumpState.value
+      QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
+        if (target != null) {
+          Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp)) {
+            QuickJumpBanner(target = target, onClick = { openQuickJump(target) })
+          }
+        }
+      }
+    }
+  }
+
+  private fun ensureLibraryResultsContent() {
+    if (libraryResultsContentSet) return
+    libraryResultsContentSet = true
     libraryResultsCompose.setContent {
       QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
         LibraryResultsList(
@@ -1277,6 +1290,9 @@ class AyahSearchActivity : AppCompatActivity() {
   private fun updateQuickJump(rawQuery: String) {
     val target = resolveQuickJump(rawQuery)
     quickJumpState.value = target
+    if (target != null) {
+      ensureQuickJumpContent()
+    }
     quickJumpCompose.visibility = if (target != null) View.VISIBLE else View.GONE
   }
 
@@ -1540,6 +1556,7 @@ class AyahSearchActivity : AppCompatActivity() {
       return
     }
     emptyState.visibility = View.GONE
+    ensureLibraryResultsContent()
     libraryResultsCompose.visibility = View.VISIBLE
     syncHeaderUi(showMeta = true, visibleCount = results.totalCount)
   }
@@ -1672,20 +1689,33 @@ class AyahSearchActivity : AppCompatActivity() {
       countsBySurah[r.sura] = (countsBySurah[r.sura] ?: 0) + 1
     }
     val surahIds = countsBySurah.keys.toList()
-    val labels = buildList {
-      add("${getString(R.string.ayah_search_all_surahs)} (${allResults.size})")
+    val options = buildList {
+      add(
+        com.quran.labs.androidquran.ui.common.MurojaSheetOption(
+          title = getString(R.string.ayah_search_all_surahs),
+          badge = QuranUtils.getLocalizedNumber(allResults.size),
+          selected = selectedSurahFilter == null
+        )
+      )
       for (sura in surahIds) {
         val name = quranDisplayData.getSuraName(this@AyahSearchActivity, sura, false)
-        add("$sura. $name (${countsBySurah[sura]})")
+        add(
+          com.quran.labs.androidquran.ui.common.MurojaSheetOption(
+            title = "${QuranUtils.getLocalizedNumber(sura)}. $name",
+            badge = QuranUtils.getLocalizedNumber(countsBySurah[sura] ?: 0),
+            selected = selectedSurahFilter == sura
+          )
+        )
       }
     }
-    AlertDialog.Builder(this)
-      .setTitle(R.string.ayah_search_filter_surah)
-      .setItems(labels.toTypedArray()) { _, which ->
-        selectedSurahFilter = if (which == 0) null else surahIds[which - 1]
-        applySurahFilterAndDisplay(scrollToTop = true)
-      }
-      .show()
+    com.quran.labs.androidquran.ui.common.MurojaOptionSheet.show(
+      activity = this,
+      title = getString(R.string.ayah_search_filter_surah),
+      options = options
+    ) { which ->
+      selectedSurahFilter = if (which == 0) null else surahIds[which - 1]
+      applySurahFilterAndDisplay(scrollToTop = true)
+    }
   }
 
   private fun applySurahFilterAndDisplay(scrollToTop: Boolean) {

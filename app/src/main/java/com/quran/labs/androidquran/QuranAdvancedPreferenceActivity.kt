@@ -48,7 +48,7 @@ class QuranAdvancedPreferenceActivity : AppCompatActivity() {
     }
 
     val toolbar = findViewById<Toolbar>(R.id.toolbar)
-    toolbar.setTitle(R.string.prefs_category_advanced)
+    toolbar.setTitle(R.string.settings_hub_backup)
     setSupportActionBar(toolbar)
     val ab = supportActionBar
     ab?.setDisplayHomeAsUpEnabled(true)

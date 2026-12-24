@@ -411,7 +411,8 @@ class TranslationManagerActivity : AppCompatActivity(), SimpleDownloadListener,
       .setNegativeButton(
         com.quran.mobile.common.ui.core.R.string.cancel
       ) { dialog: DialogInterface, i: Int -> dialog.dismiss() }
-    builder.show()
+    val dialog = builder.show()
+    com.quran.labs.androidquran.ui.common.MurojaDialogStyler.styleDestructivePositiveButton(dialog)
   }
 
   private fun sortedDownloadedItems(): List<TranslationItem> {

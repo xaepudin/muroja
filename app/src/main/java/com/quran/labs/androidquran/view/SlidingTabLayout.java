@@ -290,6 +290,8 @@ public class SlidingTabLayout extends HorizontalScrollView {
 
   private class InternalViewPagerListener implements ViewPager.OnPageChangeListener {
     private int mScrollState;
+    private int mLastPosition = -1;
+    private float mLastPositionOffset = -1f;
 
     @Override
     public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
@@ -298,13 +300,17 @@ public class SlidingTabLayout extends HorizontalScrollView {
         return;
       }
 
-      mTabStrip.onViewPagerPageChanged(position, positionOffset);
+      if (position != mLastPosition || positionOffset != mLastPositionOffset) {
+        mLastPosition = position;
+        mLastPositionOffset = positionOffset;
+        mTabStrip.onViewPagerPageChanged(position, positionOffset);
 
-      View selectedTitle = mTabStrip.getChildAt(position);
-      int extraOffset = (selectedTitle != null)
-          ? (int) (positionOffset * selectedTitle.getWidth())
-          : 0;
-      scrollToTab(position, extraOffset);
+        View selectedTitle = mTabStrip.getChildAt(position);
+        int extraOffset = (selectedTitle != null)
+            ? (int) (positionOffset * selectedTitle.getWidth())
+            : 0;
+        scrollToTab(position, extraOffset);
+      }
 
       if (mViewPagerPageChangeListener != null) {
         mViewPagerPageChangeListener.onPageScrolled(position, positionOffset,
@@ -324,6 +330,8 @@ public class SlidingTabLayout extends HorizontalScrollView {
     @Override
     public void onPageSelected(int position) {
       if (mScrollState == ViewPager.SCROLL_STATE_IDLE) {
+        mLastPosition = position;
+        mLastPositionOffset = 0f;
         mTabStrip.onViewPagerPageChanged(position, 0f);
         scrollToTab(position, 0);
       }
@@ -354,7 +362,10 @@ public class SlidingTabLayout extends HorizontalScrollView {
     public void onClick(View v) {
       for (int i = 0; i < mTabStrip.getChildCount(); i++) {
         if (v == mTabStrip.getChildAt(i)) {
-          mViewPager.setCurrentItem(i);
+          final int current = mViewPager.getCurrentItem();
+          if (current != i) {
+            mViewPager.setCurrentItem(i, Math.abs(i - current) <= 1);
+          }
           return;
         }
       }

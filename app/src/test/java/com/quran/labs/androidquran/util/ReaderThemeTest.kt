@@ -77,10 +77,10 @@ class ReaderThemeTest {
     val key = context.getString(R.string.prefs_keep_navigation_bar)
 
     preferences.edit().remove(key).commit()
-    assertThat(settings.isKeepNavigationBarVisible()).isFalse()
-
-    preferences.edit().putBoolean(key, true).commit()
     assertThat(settings.isKeepNavigationBarVisible()).isTrue()
+
+    preferences.edit().putBoolean(key, false).commit()
+    assertThat(settings.isKeepNavigationBarVisible()).isFalse()
   }
 
   @Test fun `light pages use their own background and dark pages use the night sliders`() {

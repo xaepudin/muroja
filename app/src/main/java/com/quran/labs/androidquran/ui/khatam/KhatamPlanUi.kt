@@ -39,11 +39,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,11 +88,26 @@ fun KhatamPlanSection(
   latestReadingPage: () -> Int,
   onContinueReading: (page: Int) -> Unit
 ) {
-  val state by repository.stateFlow.collectAsState()
+  val state by repository.stateFlow.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
   var showSheet by remember { mutableStateOf(false) }
+  var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        val current = System.currentTimeMillis()
+        if (current - nowMillis >= 60_000L) {
+          nowMillis = current
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   KhatamPlanBanner(
     state = state,
+    nowMillis = nowMillis,
     quranInfo = quranInfo,
     quranDisplayData = quranDisplayData,
     onContinueReading = { onContinueReading(state.nextPageToRead) },
@@ -130,6 +150,7 @@ fun KhatamPlanSection(
 @Composable
 private fun KhatamPlanBanner(
   state: KhatamPlanState,
+  nowMillis: Long,
   quranInfo: QuranInfo,
   quranDisplayData: QuranDisplayData,
   onContinueReading: () -> Unit,
@@ -209,7 +230,7 @@ private fun KhatamPlanBanner(
     return
   }
 
-  val now = System.currentTimeMillis()
+  val now = nowMillis
   val dailyTarget = state.dailyTargetPages(now)
   val goalMet = state.isDailyGoalMet(now)
   val currentPage = state.nextPageToRead

@@ -80,6 +80,7 @@ internal class TranslationAdapter(
   private var cardStrokeColor: Int = 0x1F000000
   private var isNightMode: Boolean = false
   private var useModernMode: Boolean = true
+  private var wantDyslexicFont: Boolean = false
   private val density: Float = context.resources.displayMetrics.density
   private val cardCornerRadiusPx: Float = 14f * density
   private val cardStrokeWidthPx: Int = (1f * density).toInt().coerceAtLeast(1)
@@ -229,6 +230,7 @@ internal class TranslationAdapter(
     this.ayahFontSize = quranSettings.ayahTextSize
     this.translationFontSize = quranSettings.translationTextSize
     this.useModernMode = quranSettings.isTranslationModernMode
+    this.wantDyslexicFont = quranSettings.wantDyslexicFontInTranslationView()
     isNightMode = quranSettings.isNightMode
     if (isNightMode) {
       val textBrightness = quranSettings.pageTextBrightness
@@ -347,6 +349,14 @@ internal class TranslationAdapter(
     super.onViewRecycled(holder)
   }
 
+  private fun setPaddingIfChanged(view: View, left: Int, top: Int, right: Int, bottom: Int) {
+    if (view.paddingLeft != left || view.paddingTop != top ||
+      view.paddingRight != right || view.paddingBottom != bottom
+    ) {
+      view.setPadding(left, top, right, bottom)
+    }
+  }
+
   private fun applyRowLayoutStyle(holder: RowViewHolder, row: TranslationViewRow) {
     val lp = holder.wrapperView.layoutParams as? ViewGroup.MarginLayoutParams
     if (lp != null) {
@@ -383,43 +393,43 @@ internal class TranslationAdapter(
     when (row.type) {
       TranslationViewRow.Type.SURA_HEADER -> {
         if (useModernMode) {
-          holder.wrapperView.setPadding(dp16, dp12, dp16, dp12)
+          setPaddingIfChanged(holder.wrapperView, dp16, dp12, dp16, dp12)
         } else {
-          holder.wrapperView.setPadding(dp16, dp16, dp16, dp16)
+          setPaddingIfChanged(holder.wrapperView, dp16, dp16, dp16, dp16)
         }
       }
 
       TranslationViewRow.Type.BASMALLAH, TranslationViewRow.Type.QURAN_TEXT -> {
         if (useModernMode) {
-          holder.wrapperView.setPadding(dp14, dp6, dp14, dp10)
+          setPaddingIfChanged(holder.wrapperView, dp14, dp6, dp14, dp10)
         } else {
-          holder.wrapperView.setPadding(dp16, dp16, dp16, dp16)
+          setPaddingIfChanged(holder.wrapperView, dp16, dp16, dp16, dp16)
         }
       }
 
       TranslationViewRow.Type.TRANSLATOR -> {
         holder.text?.isAllCaps = !useModernMode
         if (useModernMode) {
-          holder.wrapperView.setPadding(dp14, dp8, dp14, dp2)
+          setPaddingIfChanged(holder.wrapperView, dp14, dp8, dp14, dp2)
         } else {
-          holder.wrapperView.setPadding(dp16, dp16, dp16, dp16)
+          setPaddingIfChanged(holder.wrapperView, dp16, dp16, dp16, dp16)
         }
       }
 
       TranslationViewRow.Type.TRANSLATION_TEXT -> {
         holder.text?.setLineSpacing(0f, if (useModernMode) 1.35f else 1.1f)
         if (useModernMode) {
-          holder.wrapperView.setPadding(dp14, dp6, dp14, dp12)
+          setPaddingIfChanged(holder.wrapperView, dp14, dp6, dp14, dp12)
         } else {
-          holder.wrapperView.setPadding(dp16, dp16, dp16, dp16)
+          setPaddingIfChanged(holder.wrapperView, dp16, dp16, dp16, dp16)
         }
       }
 
       TranslationViewRow.Type.VERSE_NUMBER -> {
         if (useModernMode) {
-          holder.wrapperView.setPadding(dp14, 0, dp14, 0)
+          setPaddingIfChanged(holder.wrapperView, dp14, 0, dp14, 0)
         } else {
-          holder.wrapperView.setPadding(dp16, 0, dp16, 0)
+          setPaddingIfChanged(holder.wrapperView, dp16, 0, dp16, 0)
         }
       }
     }
@@ -440,11 +450,12 @@ internal class TranslationAdapter(
         if (row.type == TranslationViewRow.Type.SURA_HEADER) {
           text = row.data
           if (useModernMode) {
-            holder.text.background = GradientDrawable().apply {
-              shape = GradientDrawable.RECTANGLE
-              cornerRadius = cardCornerRadiusPx
-              setColor(suraHeaderColor)
+            val bg = (holder.text.background as? GradientDrawable) ?: GradientDrawable().also {
+              it.shape = GradientDrawable.RECTANGLE
+              holder.text.background = it
             }
+            bg.cornerRadius = cardCornerRadiusPx
+            bg.setColor(suraHeaderColor)
           } else {
             holder.text.setBackgroundColor(suraHeaderColor)
           }
@@ -570,8 +581,7 @@ internal class TranslationAdapter(
               }
             } else {
               holder.text.layoutDirection = View.LAYOUT_DIRECTION_INHERIT
-              val settings = QuranSettings.getInstance(context)
-              if (settings.wantDyslexicFontInTranslationView()){
+              if (wantDyslexicFont) {
                 holder.text.typeface = TypefaceManager.getDyslexicTypeface(context)
               }
             }
@@ -777,13 +787,16 @@ internal class TranslationAdapter(
 
     val topR = if (isTop) cardCornerRadiusPx else 0f
     val botR = if (isBottom) cardCornerRadiusPx else 0f
-    holder.wrapperView.background = GradientDrawable().apply {
-      shape = GradientDrawable.RECTANGLE
-      cornerRadii = floatArrayOf(topR, topR, topR, topR, botR, botR, botR, botR)
-      setColor(fillColor)
-      if (isTop && isBottom) {
-        setStroke(cardStrokeWidthPx, cardStrokeColor)
-      }
+    val bg = (holder.wrapperView.background as? GradientDrawable) ?: GradientDrawable().also {
+      it.shape = GradientDrawable.RECTANGLE
+      holder.wrapperView.background = it
+    }
+    bg.cornerRadii = floatArrayOf(topR, topR, topR, topR, botR, botR, botR, botR)
+    bg.setColor(fillColor)
+    if (isTop && isBottom) {
+      bg.setStroke(cardStrokeWidthPx, cardStrokeColor)
+    } else {
+      bg.setStroke(0, Color.TRANSPARENT)
     }
   }
 

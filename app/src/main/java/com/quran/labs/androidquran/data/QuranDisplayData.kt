@@ -3,6 +3,7 @@ package com.quran.labs.androidquran.data
 import android.content.Context
 import android.text.TextUtils
 import androidx.annotation.StringRes
+import androidx.core.os.ConfigurationCompat
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
 import com.quran.data.model.SuraAyahIterator
@@ -14,6 +15,30 @@ import timber.log.Timber
 import com.quran.mobile.common.ui.core.R as UiCoreR
 
 class QuranDisplayData @Inject constructor(private val quranInfo: QuranInfo): QuranNaming, QuranDisplayInterface {
+
+  private class CachedSuraArrays(
+    val localeTag: String,
+    val suraNames: Array<String>,
+    val suraNamesTranslation: Array<String>
+  )
+
+  @Volatile
+  private var cachedSuraArrays: CachedSuraArrays? = null
+
+  private fun suraArrays(context: Context): CachedSuraArrays {
+    val localeTag = ConfigurationCompat.getLocales(context.resources.configuration).toLanguageTags()
+    val existing = cachedSuraArrays
+    if (existing != null && existing.localeTag == localeTag) {
+      return existing
+    }
+    val fresh = CachedSuraArrays(
+      localeTag = localeTag,
+      suraNames = context.resources.getStringArray(UiCoreR.array.sura_names),
+      suraNamesTranslation = context.resources.getStringArray(UiCoreR.array.sura_names_translation)
+    )
+    cachedSuraArrays = fresh
+    return fresh
+  }
 
   /**
    * Get localized sura name from resources
@@ -47,15 +72,20 @@ class QuranDisplayData @Inject constructor(private val quranInfo: QuranInfo): Qu
   ): String {
     if (sura < Constants.SURA_FIRST || sura > Constants.SURA_LAST) return ""
 
+    val arrays = suraArrays(context)
+    val baseName = arrays.suraNames[sura - 1]
+    if (!wantPrefix && !wantTranslation) {
+      return baseName
+    }
+
     val builder = StringBuilder()
-    val suraNames = context.resources.getStringArray(UiCoreR.array.sura_names)
     if (wantPrefix) {
-      builder.append(context.getString(R.string.quran_sura_title, suraNames[sura - 1]))
+      builder.append(context.getString(R.string.quran_sura_title, baseName))
     } else {
-      builder.append(suraNames[sura - 1])
+      builder.append(baseName)
     }
     if (wantTranslation) {
-      val translation = context.resources.getStringArray(UiCoreR.array.sura_names_translation)[sura - 1]
+      val translation = arrays.suraNamesTranslation[sura - 1]
       if (!TextUtils.isEmpty(translation)) {
         // Some sura names may not have translation
         builder.append(" (")

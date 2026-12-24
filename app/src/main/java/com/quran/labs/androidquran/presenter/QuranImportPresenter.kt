@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.ActivityCompat
 import com.quran.data.di.AppScope
@@ -26,6 +27,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import okio.BufferedSource
 import okio.buffer
 import okio.source
+import timber.log.Timber
 import java.io.FileInputStream
 
 @SingleIn(AppScope::class)
@@ -37,13 +39,15 @@ class QuranImportPresenter @Inject internal constructor(
   private val compositeDisposable = CompositeDisposable()
 
   private var requestingPermissions = false
+  private var pendingPermissionsError = false
   private var importObservable: Observable<Boolean>? = null
   private var currentActivity: QuranImportActivity? = null
 
   private fun handleIntent(intent: Intent) {
     requestingPermissions = false
     if (importObservable == null) {
-      val uri = intent.data ?: intent.extras?.get(Intent.EXTRA_STREAM) as Uri?
+      @Suppress("DEPRECATION")
+      val uri = intent.data ?: intent.extras?.getParcelable(Intent.EXTRA_STREAM) as? Uri
       if (uri != null) {
         parseIntentUri(uri)
       } else {
@@ -62,15 +66,25 @@ class QuranImportPresenter @Inject internal constructor(
   fun onPermissionsResult(requestCode: Int, grantResults: IntArray) {
     if (requestCode == REQUEST_WRITE_TO_SDCARD_PERMISSIONS) {
       requestingPermissions = false
-      val currentActivity = currentActivity
-      if (currentActivity != null) {
-        if (grantResults.size == 1 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-          handleIntent(currentActivity.intent)
+      val granted = grantResults.size == 1 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+      val activity = currentActivity
+      if (activity != null) {
+        if (granted) {
+          handleIntent(activity.intent)
         } else {
-          currentActivity.showPermissionsError()
+          activity.showPermissionsError()
         }
+      } else if (!granted) {
+        pendingPermissionsError = true
       }
     }
+  }
+
+  fun onActivityFinished() {
+    requestingPermissions = false
+    pendingPermissionsError = false
+    importObservable = null
+    compositeDisposable.clear()
   }
 
   private fun subscribeToImportData() {
@@ -79,70 +93,101 @@ class QuranImportPresenter @Inject internal constructor(
       compositeDisposable.add(
         observable
           .observeOn(AndroidSchedulers.mainThread())
-          .subscribe { ignored: Boolean? ->
-            currentActivity?.showImportComplete()
-            importObservable = null
-          })
+          .subscribe(
+            {
+              importObservable = null
+              currentActivity?.showImportComplete()
+            },
+            { error ->
+              Timber.e(error, "Failed to import backup data")
+              importObservable = null
+              currentActivity?.showError()
+            }
+          )
+      )
     }
   }
 
   private fun parseIntentUri(uri: Uri) {
-    getBookmarkDataObservable(parseUri(uri))
-      .observeOn(AndroidSchedulers.mainThread())
-      .subscribe(object : DisposableMaybeObserver<BookmarkData>() {
-        override fun onSuccess(bookmarkData: BookmarkData) {
-          currentActivity?.showImportConfirmationDialog(bookmarkData)
-        }
-
-        override fun onError(e: Throwable) {
-          if (currentActivity != null) {
-            handleExternalStorageFile(uri)
+    val sourceMaybe = parseExternalFile(uri)
+      .onErrorResumeNext { parseUri(uri) }
+      .switchIfEmpty(parseUri(uri))
+    compositeDisposable.add(
+      getBookmarkDataObservable(sourceMaybe)
+        .observeOn(AndroidSchedulers.mainThread())
+        .subscribeWith(object : DisposableMaybeObserver<BookmarkData>() {
+          override fun onSuccess(bookmarkData: BookmarkData) {
+            currentActivity?.showImportConfirmationDialog(bookmarkData)
           }
-        }
 
-        override fun onComplete() {
-          if (currentActivity != null) {
-            handleExternalStorageFile(uri)
+          override fun onError(e: Throwable) {
+            Timber.e(e, "Failed to parse backup URI: %s", uri)
+            if (currentActivity != null) {
+              if (shouldFallbackToExternalStoragePermission(uri)) {
+                handleExternalStorageFile(uri)
+              } else {
+                currentActivity?.showError()
+              }
+            }
           }
-        }
-      })
+
+          override fun onComplete() {
+            if (currentActivity != null) {
+              if (shouldFallbackToExternalStoragePermission(uri)) {
+                handleExternalStorageFile(uri)
+              } else {
+                currentActivity?.showError()
+              }
+            }
+          }
+        })
+    )
+  }
+
+  private fun shouldFallbackToExternalStoragePermission(uri: Uri): Boolean {
+    return uri.scheme.equals("file", ignoreCase = true) &&
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
   }
 
   private fun handleExternalStorageFile(uri: Uri) {
-    val currentActivity = currentActivity
+    val activity = currentActivity
     if (haveWriteExternalStoragePermission(appContext)) {
       handleExternalStorageFileInternal(uri)
-    } else if (currentActivity != null) {
+    } else if (activity != null) {
       requestingPermissions = true
-      if (canRequestWriteExternalStoragePermission(currentActivity)) {
+      if (canRequestWriteExternalStoragePermission(activity)) {
         QuranSettings.getInstance(appContext).setSdcardPermissionsDialogPresented()
         ActivityCompat.requestPermissions(
-          currentActivity,
+          activity,
           arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
           REQUEST_WRITE_TO_SDCARD_PERMISSIONS
         )
       } else {
-        currentActivity.showPermissionsError()
+        requestingPermissions = false
+        activity.showPermissionsError()
       }
     }
   }
 
   private fun handleExternalStorageFileInternal(uri: Uri) {
-    getBookmarkDataObservable(parseExternalFile(uri))
-      .observeOn(AndroidSchedulers.mainThread())
-      .subscribe(object : DisposableMaybeObserver<BookmarkData>() {
-        override fun onSuccess(bookmarkData: BookmarkData) {
-          currentActivity?.showImportConfirmationDialog(bookmarkData)
-        }
+    compositeDisposable.add(
+      getBookmarkDataObservable(parseExternalFile(uri))
+        .observeOn(AndroidSchedulers.mainThread())
+        .subscribeWith(object : DisposableMaybeObserver<BookmarkData>() {
+          override fun onSuccess(bookmarkData: BookmarkData) {
+            currentActivity?.showImportConfirmationDialog(bookmarkData)
+          }
 
-        override fun onError(e: Throwable) {
-          currentActivity?.showError()
-        }
+          override fun onError(e: Throwable) {
+            Timber.e(e, "Failed to parse external storage backup URI: %s", uri)
+            currentActivity?.showError()
+          }
 
-        override fun onComplete() {
-          currentActivity?.showError()
-        }
-      })
+          override fun onComplete() {
+            currentActivity?.showError()
+          }
+        })
+    )
   }
 
   private fun getBookmarkDataObservable(source: Maybe<BufferedSource>): Maybe<BookmarkData> {
@@ -184,6 +229,11 @@ class QuranImportPresenter @Inject internal constructor(
 
   override fun bind(what: QuranImportActivity) {
     currentActivity = what
+    if (pendingPermissionsError) {
+      pendingPermissionsError = false
+      what.showPermissionsError()
+      return
+    }
     if (!what.isShowingDialog() && !requestingPermissions) {
       handleIntent(what.intent)
     }

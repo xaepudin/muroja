@@ -37,7 +37,7 @@
   <color name="note_highlight">#40EBEB21</color>
   <color name="bookmark_highlight">#40A4A4A4</color>
   <color name="translation_highlight">#ff33b5e5</color>
-  <color name="panel_label">@color/accent_color</color>
+  <color name="panel_label">@color/accent_navy_gold</color>
   <color name="notification_color">#ff112e44</color>
   <color name="audio_notification_color">@color/download_button_background</color>
   <color name="audio_notification_background_color">#ffd8d8d8</color>
@@ -45,7 +45,7 @@
   <color name="download_button_background">#ffe8f4f8</color>
 
   <color name="icon_tint">#ff212529</color>
-  <color name="indicator_color">@color/accent_color</color>
+  <color name="indicator_color">@color/accent_navy_gold</color>
   
   
   <color name="snackbar_background_color">@color/download_button_background</color>

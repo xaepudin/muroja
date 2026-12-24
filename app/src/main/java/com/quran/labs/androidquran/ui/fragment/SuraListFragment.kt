@@ -14,6 +14,8 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.os.ConfigurationCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
@@ -81,9 +83,49 @@ class SuraListFragment : Fragment(), QuranTouchListener {
   private var numberOfPages = 0
   private var latestReadingPageCache = 1
   private var showSuraTranslatedName = false
+  private var khatamPlanContentSet = false
   private var readingBookmarks: List<ReadingBookmark> = emptyList()
+  private var lastBookmarkSignatures: List<String> = emptyList()
   private var filterQuery: String = ""
   private var displayedRows: Array<QuranRow> = emptyArray()
+
+  private class CachedSuraIndex(
+    val localeTag: String,
+    val wantPrefix: Boolean,
+    val wantTranslation: Boolean,
+    val baseRows: List<QuranRow>,
+    val suraRows: List<SuraRowEntry>
+  ) {
+    val searchableSuras: List<SearchableSura> by lazy {
+      suraRows.map { entry ->
+        SearchableSura(
+          sura = entry.sura,
+          page = entry.page,
+          row = entry.row,
+          normalizedDisplay = normalizeQueryStatic(entry.displayName),
+          normalizedPlain = normalizeQueryStatic(entry.plainName)
+        )
+      }
+    }
+  }
+
+  private class SuraRowEntry(
+    val sura: Int,
+    val page: Int,
+    val displayName: String,
+    val plainName: String,
+    val row: QuranRow
+  )
+
+  private class SearchableSura(
+    val sura: Int,
+    val page: Int,
+    val row: QuranRow,
+    val normalizedDisplay: String,
+    val normalizedPlain: String
+  )
+
+  private var cachedSuraIndex: CachedSuraIndex? = null
 
   override fun onAttach(context: Context) {
     super.onAttach(context)
@@ -105,28 +147,20 @@ class SuraListFragment : Fragment(), QuranTouchListener {
     khatamPlanCard = view.findViewById(R.id.khatam_plan_card)
     showSuraTranslatedName = quranSettings.isShowSuraTranslatedName
 
-    khatamPlanCard.setContent {
-      QuranTheme {
-        KhatamPlanSection(
-          repository = khatamPlanRepository,
-          quranInfo = quranInfo,
-          quranDisplayData = quranDisplayData,
-          totalPages = numberOfPages.coerceAtLeast(1),
-          latestReadingPage = { latestReadingPageCache },
-          onContinueReading = { page ->
-            (activity as? QuranActivity)?.jumpToKhatam(page)
-          }
-        )
-      }
-    }
+    khatamPlanCard.setViewCompositionStrategy(
+      ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
+    )
+    khatamPlanContentSet = false
     updateKhatamPlanVisibility()
 
     displayedRows = getSuraList()
     val quranListAdapter = QuranListAdapter(requireActivity(), recyclerView, displayedRows, false)
     quranListAdapter.setQuranTouchListener(this)
     recyclerView.apply {
+      setHasFixedSize(true)
+      setItemViewCacheSize(12)
       layoutManager = LinearLayoutManager(context)
-      itemAnimator = DefaultItemAnimator()
+      itemAnimator = null
       adapter = quranListAdapter
       addOnScrollListener(object : RecyclerView.OnScrollListener() {
         override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
@@ -234,8 +268,9 @@ class SuraListFragment : Fragment(), QuranTouchListener {
     val activity = requireActivity()
     if (activity is QuranActivity) {
       val showTranslatedName = quranSettings.isShowSuraTranslatedName
-      // the relative time changes even if the bookmark didn't change
-      if (showSuraTranslatedName != showTranslatedName || readingBookmarks.isNotEmpty()) {
+      val bookmarksChanged = readingBookmarks.isNotEmpty() &&
+        buildReadingBookmarkSignatures(activity, readingBookmarks) != lastBookmarkSignatures
+      if (showSuraTranslatedName != showTranslatedName || bookmarksChanged) {
         showSuraTranslatedName = showTranslatedName
         updateSuraList()
       }
@@ -245,99 +280,149 @@ class SuraListFragment : Fragment(), QuranTouchListener {
     }
   }
 
+  internal fun khatamPlanAnchorView(): View? =
+    if (::khatamPlanCard.isInitialized && khatamPlanCard.visibility == View.VISIBLE) khatamPlanCard else null
+
   private fun updateScrollBarPositionHoneycomb() {
     recyclerView.verticalScrollbarPosition = View.SCROLLBAR_POSITION_LEFT
+  }
+
+  private fun getOrBuildSuraIndex(
+    activity: Activity,
+    wantPrefix: Boolean,
+    wantTranslation: Boolean
+  ): CachedSuraIndex {
+    val localeTag = ConfigurationCompat.getLocales(activity.resources.configuration).toLanguageTags()
+    val existing = cachedSuraIndex
+    if (existing != null &&
+      existing.localeTag == localeTag &&
+      existing.wantPrefix == wantPrefix &&
+      existing.wantTranslation == wantTranslation
+    ) {
+      return existing
+    }
+
+    val baseRows = ArrayList<QuranRow>(SURAS_COUNT + JUZ2_COUNT)
+    val suraRows = ArrayList<SuraRowEntry>(SURAS_COUNT)
+    var sura = 1
+    for (juz in 1..JUZ2_COUNT) {
+      val headerTitle = activity.getString(
+        R.string.juz2_description,
+        QuranUtils.getLocalizedNumber(juz)
+      )
+      baseRows += QuranRow.Builder()
+        .withType(QuranRow.HEADER)
+        .withText(headerTitle)
+        .withPage(quranInfo.getStartingPageForJuz(juz))
+        .build()
+
+      val next = if (juz == JUZ2_COUNT) {
+        numberOfPages + 1
+      } else {
+        quranInfo.getStartingPageForJuz(juz + 1)
+      }
+
+      while (sura <= SURAS_COUNT && quranInfo.getPageNumberForSura(sura) < next) {
+        val page = quranInfo.getPageNumberForSura(sura)
+        val displayName = quranDisplayData.getSuraName(activity, sura, wantPrefix, wantTranslation)
+        val plainName = quranDisplayData.getSuraName(activity, sura, false, true)
+        val row = QuranRow.Builder()
+          .withText(displayName)
+          .withMetadata(quranDisplayData.getSuraListMetaString(activity, sura))
+          .withSura(sura)
+          .withPage(page)
+          .build()
+        baseRows += row
+        suraRows += SuraRowEntry(
+          sura = sura,
+          page = page,
+          displayName = displayName,
+          plainName = plainName,
+          row = row
+        )
+        sura++
+      }
+    }
+
+    return CachedSuraIndex(
+      localeTag = localeTag,
+      wantPrefix = wantPrefix,
+      wantTranslation = wantTranslation,
+      baseRows = baseRows,
+      suraRows = suraRows
+    ).also { cachedSuraIndex = it }
+  }
+
+  private fun buildReadingBookmarkSignatures(
+    activity: Activity,
+    bookmarks: List<ReadingBookmark>
+  ): List<String> {
+    if (bookmarks.isEmpty()) return emptyList()
+    return bookmarks.map { bookmark ->
+      val row = quranRowFactory.fromReadingBookmark(activity, bookmark)
+      "${bookmark.slot}:${row.page}:${row.text}:${row.metadata}"
+    }
   }
 
   private fun getSuraList(): Array<QuranRow> {
     val activity: Activity = requireActivity()
     val wantPrefix = activity.resources.getBoolean(R.bool.show_surat_prefix)
     val wantTranslation = quranSettings.isShowSuraTranslatedName
+    val index = getOrBuildSuraIndex(activity, wantPrefix, wantTranslation)
     val normalizedQuery = normalizeQuery(filterQuery)
 
     if (normalizedQuery.isNotEmpty()) {
-      val juzMatch = Regex("^juz\\s*(\\d{1,2})$").matchEntire(normalizedQuery)
+      val juzMatch = JUZ_QUERY_REGEX.matchEntire(normalizedQuery)
         ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..JUZ2_COUNT }
       val matches = ArrayList<QuranRow>()
-      for (sura in 1..SURAS_COUNT) {
-        val page = quranInfo.getPageNumberForSura(sura)
-        val displayName = quranDisplayData.getSuraName(activity, sura, wantPrefix, wantTranslation)
-        val plainName = quranDisplayData.getSuraName(activity, sura, false, true)
-        val isMatch = if (juzMatch != null) {
-          val startPage = quranInfo.getStartingPageForJuz(juzMatch)
-          val endPage = if (juzMatch < JUZ2_COUNT) {
-            quranInfo.getStartingPageForJuz(juzMatch + 1) - 1
-          } else {
-            numberOfPages
-          }
-          page in startPage..endPage
+      if (juzMatch != null) {
+        val startPage = quranInfo.getStartingPageForJuz(juzMatch)
+        val endPage = if (juzMatch < JUZ2_COUNT) {
+          quranInfo.getStartingPageForJuz(juzMatch + 1) - 1
         } else {
-          sura.toString().contains(normalizedQuery) ||
-            normalizeQuery(displayName).contains(normalizedQuery) ||
-            normalizeQuery(plainName).contains(normalizedQuery)
+          numberOfPages
         }
-        if (isMatch) {
-          matches += QuranRow.Builder()
-            .withText(displayName)
-            .withMetadata(quranDisplayData.getSuraListMetaString(activity, sura))
-            .withSura(sura)
-            .withPage(page)
-            .build()
+        for (entry in index.searchableSuras) {
+          if (entry.page in startPage..endPage) {
+            matches += entry.row
+          }
+        }
+      } else {
+        for (entry in index.searchableSuras) {
+          if (entry.sura.toString().contains(normalizedQuery) ||
+            entry.normalizedDisplay.contains(normalizedQuery) ||
+            entry.normalizedPlain.contains(normalizedQuery)
+          ) {
+            matches += entry.row
+          }
         }
       }
       return matches.toTypedArray()
     }
 
-    var next: Int
-    var pos = 0
-    var sura = 1
     val readingBookmarks = readingBookmarks
-    val elements = arrayOfNulls<QuranRow>(SURAS_COUNT + JUZ2_COUNT + readingBookmarkOffset())
-
-    if (readingBookmarks.isNotEmpty()) {
-      elements[pos++] = quranRowFactory.fromReadingBookmarkHeader(activity, readingBookmarks.size)
-      for (readingBookmark in readingBookmarks) {
-        elements[pos++] = quranRowFactory.fromReadingBookmark(activity, readingBookmark)
-      }
+    if (readingBookmarks.isEmpty()) {
+      lastBookmarkSignatures = emptyList()
+      return index.baseRows.toTypedArray()
     }
 
-    for (juz in 1..JUZ2_COUNT) {
-      val headerTitle = activity.getString(
-        R.string.juz2_description,
-        QuranUtils.getLocalizedNumber(juz)
-      )
-      val headerBuilder = QuranRow.Builder()
-        .withType(QuranRow.HEADER)
-        .withText(headerTitle)
-        .withPage(quranInfo.getStartingPageForJuz(juz))
-      elements[pos++] = headerBuilder.build()
-      next = if (juz == JUZ2_COUNT) {
-        numberOfPages + 1
-      } else quranInfo.getStartingPageForJuz(juz + 1)
-
-      while (sura <= SURAS_COUNT && quranInfo.getPageNumberForSura(sura) < next) {
-        val builder = QuranRow.Builder()
-          .withText(quranDisplayData.getSuraName(activity, sura, wantPrefix, wantTranslation))
-          .withMetadata(quranDisplayData.getSuraListMetaString(activity, sura))
-          .withSura(sura)
-          .withPage(quranInfo.getPageNumberForSura(sura))
-        elements[pos++] = builder.build()
-        sura++
-      }
+    val bookmarkRows = ArrayList<QuranRow>(readingBookmarks.size + 1)
+    val signatures = ArrayList<String>(readingBookmarks.size)
+    bookmarkRows += quranRowFactory.fromReadingBookmarkHeader(activity, readingBookmarks.size)
+    for (readingBookmark in readingBookmarks) {
+      val row = quranRowFactory.fromReadingBookmark(activity, readingBookmark)
+      bookmarkRows += row
+      signatures += "${readingBookmark.slot}:${row.page}:${row.text}:${row.metadata}"
     }
-    return elements.filterNotNull().toTypedArray()
+    lastBookmarkSignatures = signatures
+
+    val combined = ArrayList<QuranRow>(bookmarkRows.size + index.baseRows.size)
+    combined.addAll(bookmarkRows)
+    combined.addAll(index.baseRows)
+    return combined.toTypedArray()
   }
 
-  private fun normalizeQuery(raw: String): String {
-    val decomposed = Normalizer.normalize(raw.trim().lowercase(), Normalizer.Form.NFD)
-    return DIACRITICS_REGEX.replace(decomposed, "")
-      .replace("-", " ")
-      .replace("'", "")
-      .replace("’", "")
-      .replace("‘", "")
-      .replace(WHITESPACE_REGEX, " ")
-      .trim()
-  }
+  private fun normalizeQuery(raw: String): String = normalizeQueryStatic(raw)
 
   private fun hideKeyboard() {
     filterInput.clearFocus()
@@ -345,10 +430,36 @@ class SuraListFragment : Fragment(), QuranTouchListener {
     imm?.hideSoftInputFromWindow(filterInput.windowToken, 0)
   }
 
+  private fun ensureKhatamPlanContent() {
+    if (khatamPlanContentSet || !::khatamPlanCard.isInitialized) return
+    khatamPlanContentSet = true
+    khatamPlanCard.setContent {
+      QuranTheme {
+        KhatamPlanSection(
+          repository = khatamPlanRepository,
+          quranInfo = quranInfo,
+          quranDisplayData = quranDisplayData,
+          totalPages = numberOfPages.coerceAtLeast(1),
+          latestReadingPage = { latestReadingPageCache },
+          onContinueReading = { page ->
+            quranSettings.setKhatamPlanTipSeen(true)
+            (activity as? QuranActivity)?.jumpToKhatam(page)
+          }
+        )
+      }
+    }
+  }
+
   private fun updateKhatamPlanVisibility() {
     if (!::khatamPlanCard.isInitialized) return
     val visible = quranSettings.isShowKhatamPlan && filterQuery.isBlank()
-    khatamPlanCard.visibility = if (visible) View.VISIBLE else View.GONE
+    if (visible) {
+      ensureKhatamPlanContent()
+    }
+    val nextVisibility = if (visible) View.VISIBLE else View.GONE
+    if (khatamPlanCard.visibility != nextVisibility) {
+      khatamPlanCard.visibility = nextVisibility
+    }
   }
 
   private fun showHideSuraTranslatedName() {
@@ -395,6 +506,18 @@ class SuraListFragment : Fragment(), QuranTouchListener {
   companion object {
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val JUZ_QUERY_REGEX = Regex("^juz\\s*(\\d{1,2})$")
+
+    private fun normalizeQueryStatic(raw: String): String {
+      val decomposed = Normalizer.normalize(raw.trim().lowercase(), Normalizer.Form.NFD)
+      return DIACRITICS_REGEX.replace(decomposed, "")
+        .replace("-", " ")
+        .replace("'", "")
+        .replace("’", "")
+        .replace("‘", "")
+        .replace(WHITESPACE_REGEX, " ")
+        .trim()
+    }
 
     fun newInstance(): SuraListFragment = SuraListFragment()
   }

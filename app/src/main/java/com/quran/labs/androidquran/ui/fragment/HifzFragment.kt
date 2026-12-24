@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +30,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -41,11 +45,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,7 +61,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -68,6 +81,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.quran.data.core.QuranInfo
 import com.quran.labs.androidquran.QuranApplication
 import com.quran.labs.androidquran.R
@@ -94,16 +111,22 @@ import com.quran.mobile.collection.model.HifzEntry
 import com.quran.mobile.collection.model.HifzTargetType
 import com.quran.mobile.collection.model.MemorizedPage
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
 
 /**
- * Calm, library-first Mushaf Shelf Hifz tab.
+ * Quiet Spine Ledger Hifz tab (sibling to the Collections library).
  *
- * - Whisper-thin header & progress line (`My Hifz · X targets · Y pages`)
- * - Compact quick filter bar (`All · Due · Ayahs · Surahs · Juz · Pages`)
- * - Gentle horizontal "Needs review" strip when due targets exist
- * - Separate grouped shelves for Selected Ayahs, Surahs, Juz, and Pages
- * - Minimal row chrome (no repetitive "Learning" tags; quiet status only for due/scheduled items)
+ * - Compact header (`My Hifz · X targets · Y pages`) + proportional 4-color mastery bar
+ * - Quiet tappable color-dot legend directly beneath the bar (filters by Solid / Hesitated / Needs work / Learning)
+ * - Optional slim single-row due review bar (`N due for review · Review ›`) when deadlines are enabled
+ * - Clean type filter strip (`All · Ayahs · Surahs · Juz · Pages`) when multiple target types exist
+ * - Grouped shelves using a 4dp left color spine for memorization state, compact page metadata,
+ *   and bare tabular deadlines on the right (`-3d`, `Today`, `14d`) when deadlines are enabled
  */
 class HifzFragment : Fragment() {
 
@@ -116,18 +139,63 @@ class HifzFragment : Fragment() {
   @Inject lateinit var quranSettings: QuranSettings
 
   private val rowDensityState = mutableStateOf(ListRowDensity.STANDARD)
+  private val deadlinesEnabledState = mutableStateOf(true)
 
-  private enum class ShelfFilter { ALL, DUE, AYAHS, SURAHS, JUZ, PAGES }
+  private enum class HifzStrengthBucket { NEEDS_WORK, HESITATED, SOLID, LEARNING }
+
+  private enum class TypeFilter { ALL, AYAHS, SURAHS, JUZ, PAGES }
+
+  private enum class DeadlineUrgency { OVERDUE, TODAY, UPCOMING }
+
+  private data class CompactDeadline(
+    val label: String,
+    val urgency: DeadlineUrgency
+  )
+
+  @Immutable
+  private data class HifzPalette(
+    val solid: Color,
+    val hesitated: Color,
+    val needsWork: Color,
+    val learning: Color
+  ) {
+    fun colorFor(bucket: HifzStrengthBucket): Color = when (bucket) {
+      HifzStrengthBucket.SOLID -> solid
+      HifzStrengthBucket.HESITATED -> hesitated
+      HifzStrengthBucket.NEEDS_WORK -> needsWork
+      HifzStrengthBucket.LEARNING -> learning
+    }
+  }
+
+  @Immutable
+  private data class HifzDataSnapshot(
+    val entries: List<HifzEntry>,
+    val weakAyahs: List<com.quran.mobile.collection.model.HifzWeakAyah>,
+    val coveredPageCount: Int,
+    val weakCountByEntryId: Map<Long, Int>,
+    val bucketCounts: Map<HifzStrengthBucket, Int>,
+    val legendItems: List<Pair<HifzStrengthBucket, Int>>,
+    val typeFilterItems: List<TypeFilter>
+  )
+
+  private fun HifzEntry.strengthBucket(): HifzStrengthBucket = when {
+    isLearning -> HifzStrengthBucket.LEARNING
+    strength >= 3 -> HifzStrengthBucket.SOLID
+    strength == 1 -> HifzStrengthBucket.NEEDS_WORK
+    else -> HifzStrengthBucket.HESITATED
+  }
 
   override fun onAttach(context: Context) {
     super.onAttach(context)
     (context.applicationContext as QuranApplication).applicationComponent.inject(this)
     rowDensityState.value = ListRowDensity.fromKey(quranSettings.listRowDensity)
+    deadlinesEnabledState.value = quranSettings.isHifzDeadlinesEnabled
   }
 
   override fun onResume() {
     super.onResume()
     rowDensityState.value = ListRowDensity.fromKey(quranSettings.listRowDensity)
+    deadlinesEnabledState.value = quranSettings.isHifzDeadlinesEnabled
   }
 
   override fun onCreateView(
@@ -151,67 +219,211 @@ class HifzFragment : Fragment() {
     val localResources = LocalResources.current
     val scope = rememberCoroutineScope()
     val useDark = isSystemInDarkTheme()
+    val deadlinesEnabled = deadlinesEnabledState.value
 
-    val entries by hifzEntryDao.entriesFlow().collectAsState(initial = emptyList())
-    val legacyPages by hifzProgressDao.pagesFlow().collectAsState(initial = emptyList())
-    val weakAyahs by hifzWeakAyahDao.activeWeakAyahsFlow().collectAsState(initial = emptyList())
-    val now = System.currentTimeMillis()
+    val totalPages = quranInfo.numberOfPages.coerceAtLeast(1)
+    val snapshotFlow = remember(totalPages) {
+      combine(
+        hifzEntryDao.entriesFlow(),
+        hifzProgressDao.pagesFlow(),
+        hifzWeakAyahDao.activeWeakAyahsFlow()
+      ) { entries, legacyPages, weakAyahs ->
+        val coveredPageCount = countCoveredPages(entries, legacyPages, totalPages)
+        val weakCountByEntryId = if (weakAyahs.isEmpty() || entries.isEmpty()) {
+          emptyMap()
+        } else {
+          val counts = HashMap<Long, Int>(entries.size)
+          for (entry in entries) {
+            var count = 0
+            for (weak in weakAyahs) {
+              if (weak.suraAyah >= entry.start && weak.suraAyah <= entry.end) {
+                count++
+              }
+            }
+            if (count > 0) counts[entry.id] = count
+          }
+          counts
+        }
 
-    var activeFilter by remember { mutableStateOf(ShelfFilter.ALL) }
+        var solid = 0
+        var hesitated = 0
+        var needsWork = 0
+        var learning = 0
+        var ayahs = 0
+        var surahs = 0
+        var juz = 0
+        var pages = 0
+        for (entry in entries) {
+          when (entry.strengthBucket()) {
+            HifzStrengthBucket.SOLID -> solid++
+            HifzStrengthBucket.HESITATED -> hesitated++
+            HifzStrengthBucket.NEEDS_WORK -> needsWork++
+            HifzStrengthBucket.LEARNING -> learning++
+          }
+          when (entry.targetType) {
+            HifzTargetType.AYAH_RANGE -> ayahs++
+            HifzTargetType.SURAH -> surahs++
+            HifzTargetType.JUZ -> juz++
+            HifzTargetType.PAGE -> pages++
+          }
+        }
+        val bucketCounts = mapOf(
+          HifzStrengthBucket.SOLID to solid,
+          HifzStrengthBucket.HESITATED to hesitated,
+          HifzStrengthBucket.NEEDS_WORK to needsWork,
+          HifzStrengthBucket.LEARNING to learning
+        )
+        val legendItems = listOf(
+          HifzStrengthBucket.SOLID,
+          HifzStrengthBucket.HESITATED,
+          HifzStrengthBucket.NEEDS_WORK,
+          HifzStrengthBucket.LEARNING
+        ).mapNotNull { bucket ->
+          val count = bucketCounts[bucket] ?: 0
+          if (count > 0) bucket to count else null
+        }
+        val nonEmptyTypes = buildList(4) {
+          if (ayahs > 0) add(TypeFilter.AYAHS)
+          if (surahs > 0) add(TypeFilter.SURAHS)
+          if (juz > 0) add(TypeFilter.JUZ)
+          if (pages > 0) add(TypeFilter.PAGES)
+        }
+        val typeFilterItems = if (nonEmptyTypes.size <= 1) {
+          emptyList()
+        } else {
+          buildList(nonEmptyTypes.size + 1) {
+            add(TypeFilter.ALL)
+            addAll(nonEmptyTypes)
+          }
+        }
+        HifzDataSnapshot(
+          entries = entries,
+          weakAyahs = weakAyahs,
+          coveredPageCount = coveredPageCount,
+          weakCountByEntryId = weakCountByEntryId,
+          bucketCounts = bucketCounts,
+          legendItems = legendItems,
+          typeFilterItems = typeFilterItems
+        )
+      }.flowOn(Dispatchers.Default)
+    }
+
+    val snapshot by snapshotFlow.collectAsStateWithLifecycle(
+      initialValue = null,
+      minActiveState = Lifecycle.State.STARTED
+    )
+    val loaded = snapshot
+    if (loaded == null) {
+      Box(modifier = Modifier.fillMaxSize())
+      return
+    }
+    val entries = loaded.entries
+    val weakAyahs = loaded.weakAyahs
+    val coveredPageCount = loaded.coveredPageCount
+    val weakCountByEntryId = loaded.weakCountByEntryId
+    val bucketCounts = loaded.bucketCounts
+    val legendItems = loaded.legendItems
+    val typeFilterItems = loaded.typeFilterItems
+
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+      val observer = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          val current = System.currentTimeMillis()
+          if (current - now >= 60_000L) {
+            now = current
+          }
+        }
+      }
+      lifecycleOwner.lifecycle.addObserver(observer)
+      onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var activeTypeFilter by remember { mutableStateOf(TypeFilter.ALL) }
+    var activeStrengthFilter by remember { mutableStateOf<HifzStrengthBucket?>(null) }
+    var dueOnlyFilter by remember { mutableStateOf(false) }
+
     var showAddSheet by remember { mutableStateOf(false) }
+    var showOptionsSheet by remember { mutableStateOf(false) }
     var showWeakAyahsSheet by remember { mutableStateOf(false) }
     var actionMenuEntry by remember { mutableStateOf<HifzEntry?>(null) }
     var reviewingEntry by remember { mutableStateOf<HifzEntry?>(null) }
     var editingEntry by remember { mutableStateOf<HifzEntry?>(null) }
 
-    val dueEntries = remember(entries, now) {
-      sortHifzEntries(entries.filter { it.isDue(now) }, HifzSortBy.DEADLINE, ascending = true, nowMillis = now)
+    val palette = remember(useDark) {
+      if (useDark) {
+        HifzPalette(
+          solid = Color(0xFF38C28F),
+          hesitated = Color(0xFFE2A03F),
+          needsWork = Color(0xFFE86F5E),
+          learning = Color(0xFF7C9EC2)
+        )
+      } else {
+        HifzPalette(
+          solid = Color(0xFF187A59),
+          hesitated = Color(0xFFC47D1A),
+          needsWork = Color(0xFFC94A38),
+          learning = Color(0xFF5E7A99)
+        )
+      }
     }
 
-    val totalPages = quranInfo.numberOfPages.coerceAtLeast(1)
-    val coveredPageCount = remember(entries, legacyPages, totalPages) {
-      countCoveredPages(entries, legacyPages, totalPages)
+    val dueEntries = remember(entries, now, deadlinesEnabled) {
+      if (!deadlinesEnabled) emptyList()
+      else sortHifzEntries(entries.filter { it.isDue(now) }, HifzSortBy.DEADLINE, ascending = true, nowMillis = now)
+    }
+    if ((!deadlinesEnabled || dueEntries.isEmpty()) && dueOnlyFilter) {
+      dueOnlyFilter = false
     }
 
-    val weakCountByEntryId = remember(entries, weakAyahs) {
-      if (weakAyahs.isEmpty()) emptyMap()
-      else entries.associate { entry ->
-        entry.id to weakAyahs.count { weak ->
-          weak.suraAyah >= entry.start && weak.suraAyah <= entry.end
+    val hasOverdue = remember(dueEntries, now) {
+      val dayMs = TimeUnit.DAYS.toMillis(1)
+      dueEntries.any { (now - it.nextReviewAt) >= dayMs }
+    }
+
+    if (activeStrengthFilter != null && (bucketCounts[activeStrengthFilter] ?: 0) == 0) {
+      activeStrengthFilter = null
+    }
+    if (activeTypeFilter != TypeFilter.ALL && activeTypeFilter !in typeFilterItems) {
+      activeTypeFilter = TypeFilter.ALL
+    }
+
+    val visibleEntries = remember(entries, dueEntries, dueOnlyFilter, activeStrengthFilter, activeTypeFilter) {
+      val base = if (dueOnlyFilter) dueEntries else entries
+      base.filter { entry ->
+        val matchesStrength = activeStrengthFilter == null || entry.strengthBucket() == activeStrengthFilter
+        val matchesType = when (activeTypeFilter) {
+          TypeFilter.ALL -> true
+          TypeFilter.AYAHS -> entry.targetType == HifzTargetType.AYAH_RANGE
+          TypeFilter.SURAHS -> entry.targetType == HifzTargetType.SURAH
+          TypeFilter.JUZ -> entry.targetType == HifzTargetType.JUZ
+          TypeFilter.PAGES -> entry.targetType == HifzTargetType.PAGE
         }
+        matchesStrength && matchesType
       }
     }
 
-    val ayahShelf = remember(entries, now) {
-      sortHifzEntries(entries.filter { it.targetType == HifzTargetType.AYAH_RANGE }, HifzSortBy.LOCATION, true, now)
+    val ayahShelf = remember(visibleEntries, now) {
+      sortHifzEntries(visibleEntries.filter { it.targetType == HifzTargetType.AYAH_RANGE }, HifzSortBy.LOCATION, true, now)
     }
-    val surahShelf = remember(entries, now) {
-      sortHifzEntries(entries.filter { it.targetType == HifzTargetType.SURAH }, HifzSortBy.LOCATION, true, now)
+    val surahShelf = remember(visibleEntries, now) {
+      sortHifzEntries(visibleEntries.filter { it.targetType == HifzTargetType.SURAH }, HifzSortBy.LOCATION, true, now)
     }
-    val juzShelf = remember(entries, now) {
-      sortHifzEntries(entries.filter { it.targetType == HifzTargetType.JUZ }, HifzSortBy.LOCATION, true, now)
+    val juzShelf = remember(visibleEntries, now) {
+      sortHifzEntries(visibleEntries.filter { it.targetType == HifzTargetType.JUZ }, HifzSortBy.LOCATION, true, now)
     }
-    val pageShelf = remember(entries, now) {
-      sortHifzEntries(entries.filter { it.targetType == HifzTargetType.PAGE }, HifzSortBy.LOCATION, true, now)
-    }
-
-    // Build quick filter options (only show non-empty category filters so the bar stays uncluttered)
-    val filterItems = remember(dueEntries.size, ayahShelf.size, surahShelf.size, juzShelf.size, pageShelf.size) {
-      buildList {
-        add(ShelfFilter.ALL to entries.size)
-        if (dueEntries.isNotEmpty()) add(ShelfFilter.DUE to dueEntries.size)
-        if (ayahShelf.isNotEmpty()) add(ShelfFilter.AYAHS to ayahShelf.size)
-        if (surahShelf.isNotEmpty()) add(ShelfFilter.SURAHS to surahShelf.size)
-        if (juzShelf.isNotEmpty()) add(ShelfFilter.JUZ to juzShelf.size)
-        if (pageShelf.isNotEmpty()) add(ShelfFilter.PAGES to pageShelf.size)
-      }
-    }
-    if (filterItems.none { it.first == activeFilter }) {
-      activeFilter = ShelfFilter.ALL
+    val pageShelf = remember(visibleEntries, now) {
+      sortHifzEntries(visibleEntries.filter { it.targetType == HifzTargetType.PAGE }, HifzSortBy.LOCATION, true, now)
     }
 
-    val amber = if (useDark) Color(0xFFE2A03F) else Color(0xFFC47D1A)
-    val emerald = if (useDark) Color(0xFF38C28F) else Color(0xFF187A59)
+    val initialAddType = when (activeTypeFilter) {
+      TypeFilter.AYAHS -> HifzTargetType.AYAH_RANGE
+      TypeFilter.SURAHS -> HifzTargetType.SURAH
+      TypeFilter.JUZ -> HifzTargetType.JUZ
+      TypeFilter.PAGES -> HifzTargetType.PAGE
+      TypeFilter.ALL -> HifzTargetType.SURAH
+    }
 
     fun openInHifzMode(entry: HifzEntry, queueIds: LongArray = LongArray(0)) {
       (activity as? QuranActivity)?.quranNavigator?.jumpToHifzPractice(
@@ -224,18 +436,8 @@ class HifzFragment : Fragment() {
       )
     }
 
-    val initialAddType = when (activeFilter) {
-      ShelfFilter.AYAHS -> HifzTargetType.AYAH_RANGE
-      ShelfFilter.SURAHS -> HifzTargetType.SURAH
-      ShelfFilter.JUZ -> HifzTargetType.JUZ
-      ShelfFilter.PAGES -> HifzTargetType.PAGE
-      else -> HifzTargetType.SURAH
-    }
-
     Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(colorResource(R.color.surface))
+      modifier = Modifier.fillMaxSize()
     ) {
       if (entries.isEmpty()) {
         HifzEmptyState(
@@ -262,17 +464,21 @@ class HifzFragment : Fragment() {
             top = 14.dp,
             bottom = 96.dp
           ),
-          verticalArrangement = Arrangement.spacedBy(14.dp),
+          verticalArrangement = Arrangement.Top,
           modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
         ) {
-          // 1. Quiet Library Header + Whisper-Thin Progress Line
+          // 1. Quiet Library Header + 4-Segment Mastery Bar + Tappable Inline Color Legend
           item(key = "shelf_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.padding(bottom = 12.dp)
+            ) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
               ) {
                 Column(modifier = Modifier.weight(1f)) {
                   Text(
@@ -290,8 +496,8 @@ class HifzFragment : Fragment() {
                 if (weakAyahs.isNotEmpty()) {
                   Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = amber.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, amber.copy(alpha = 0.34f)),
+                    color = palette.hesitated.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, palette.hesitated.copy(alpha = 0.34f)),
                     modifier = Modifier
                       .clip(RoundedCornerShape(999.dp))
                       .clickable(role = Role.Button) { showWeakAyahsSheet = true }
@@ -300,75 +506,211 @@ class HifzFragment : Fragment() {
                       text = "⚑ ${weakAyahs.size}",
                       style = MaterialTheme.typography.labelMedium,
                       fontWeight = FontWeight.Bold,
-                      color = amber,
+                      color = palette.hesitated,
                       modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                   }
                 }
+                IconButton(
+                  onClick = { showOptionsSheet = true },
+                  modifier = Modifier.size(34.dp)
+                ) {
+                  Icon(
+                    imageVector = QuranIcons.Settings,
+                    contentDescription = stringResource(R.string.hifz_options_title),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
+                  )
+                }
               }
 
-              val fraction = (coveredPageCount.toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(4.dp)
-                  .clip(RoundedCornerShape(999.dp))
-                  .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-              ) {
-                if (fraction > 0f) {
-                  Box(
-                    modifier = Modifier
-                      .fillMaxWidth(fraction.coerceAtLeast(0.02f))
-                      .height(4.dp)
-                      .clip(RoundedCornerShape(999.dp))
-                      .background(emerald)
-                  )
+              MasteryBreakdownBar(
+                bucketCounts = bucketCounts,
+                palette = palette
+              )
+
+              // Tappable color-dot legend directly labeling the mastery bar
+              if (legendItems.isNotEmpty()) {
+                LazyRow(
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  items(items = legendItems, key = { it.first.name }) { (bucket, count) ->
+                    val selected = activeStrengthFilter == bucket
+                    val dotColor = palette.colorFor(bucket)
+                    val label = when (bucket) {
+                      HifzStrengthBucket.SOLID -> stringResource(R.string.hifz_review_solid_title)
+                      HifzStrengthBucket.HESITATED -> stringResource(R.string.hifz_review_hesitated_title)
+                      HifzStrengthBucket.NEEDS_WORK -> stringResource(R.string.hifz_review_needs_work_title)
+                      HifzStrengthBucket.LEARNING -> stringResource(R.string.hifz_tracker_status_learning)
+                    }
+                    Surface(
+                      shape = RoundedCornerShape(999.dp),
+                      color = if (selected) {
+                        dotColor.copy(alpha = if (useDark) 0.22f else 0.14f)
+                      } else {
+                        Color.Transparent
+                      },
+                      border = if (selected) {
+                        BorderStroke(1.dp, dotColor.copy(alpha = 0.50f))
+                      } else {
+                        null
+                      },
+                      modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(role = Role.Checkbox) {
+                          activeStrengthFilter = if (selected) null else bucket
+                        }
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                      ) {
+                        Box(
+                          modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                        )
+                        Text(
+                          text = label,
+                          style = MaterialTheme.typography.labelSmall,
+                          fontSize = 11.5.sp,
+                          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                          color = if (selected) dotColor else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                          text = count.toString(),
+                          style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                          fontSize = 11.sp,
+                          fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                          color = if (selected) {
+                            dotColor.copy(alpha = 0.85f)
+                          } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                          }
+                        )
+                      }
+                    }
+                  }
                 }
               }
             }
           }
 
-          // 2. Quick Filter Pill Strip (only shown when > 1 filter makes sense)
-          if (filterItems.size > 1) {
-            item(key = "quick_filters") {
-              LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+          // 2. Slim Single-Row Due Review Banner (only when deadlines are enabled & due items exist)
+          if (deadlinesEnabled && dueEntries.isNotEmpty()) {
+            item(key = "due_banner") {
+              val dueDotColor = if (hasOverdue) palette.needsWork else palette.hesitated
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (dueOnlyFilter) {
+                  dueDotColor.copy(alpha = if (useDark) 0.18f else 0.10f)
+                } else {
+                  MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = BorderStroke(
+                  width = 1.dp,
+                  color = if (dueOnlyFilter) {
+                    dueDotColor.copy(alpha = 0.52f)
+                  } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                  }
+                ),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(bottom = 12.dp)
+                  .clip(RoundedCornerShape(14.dp))
+                  .clickable(role = Role.Button) {
+                    dueOnlyFilter = !dueOnlyFilter
+                  }
               ) {
-                items(items = filterItems, key = { it.first.name }) { (filter, count) ->
-                  val selected = activeFilter == filter
-                  val pillAccent = if (filter == ShelfFilter.DUE) amber else emerald
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 13.dp, end = 9.dp, top = 8.dp, bottom = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(8.dp)
+                      .clip(CircleShape)
+                      .background(dueDotColor)
+                  )
+                  Text(
+                    text = stringResource(R.string.hifz_shelf_due_banner, dueEntries.size),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                  )
+                  Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = palette.solid.copy(alpha = if (useDark) 0.18f else 0.11f),
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(999.dp))
+                      .clickable(role = Role.Button) {
+                        val first = dueEntries.firstOrNull() ?: return@clickable
+                        openInHifzMode(first, dueEntries.map { it.id }.toLongArray())
+                      }
+                  ) {
+                    Text(
+                      text = "${stringResource(R.string.hifz_shelf_review_short)} ›",
+                      style = MaterialTheme.typography.labelMedium,
+                      fontWeight = FontWeight.Bold,
+                      color = palette.solid,
+                      modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          // 3. Clean Target-Type Filter Strip (All · Ayahs · Surahs · Juz · Pages)
+          if (typeFilterItems.isNotEmpty()) {
+            item(key = "type_filters") {
+              LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.padding(bottom = 12.dp)
+              ) {
+                items(items = typeFilterItems, key = { it.name }) { filter ->
+                  val selected = activeTypeFilter == filter
                   val label = when (filter) {
-                    ShelfFilter.ALL -> stringResource(R.string.hifz_filter_all)
-                    ShelfFilter.DUE -> "${stringResource(R.string.hifz_filter_due)} ($count)"
-                    ShelfFilter.AYAHS -> stringResource(R.string.hifz_filter_ayahs)
-                    ShelfFilter.SURAHS -> stringResource(R.string.hifz_shelf_surahs)
-                    ShelfFilter.JUZ -> stringResource(R.string.hifz_shelf_juz)
-                    ShelfFilter.PAGES -> stringResource(R.string.hifz_shelf_pages)
+                    TypeFilter.ALL -> stringResource(R.string.hifz_filter_all)
+                    TypeFilter.AYAHS -> stringResource(R.string.hifz_filter_ayahs)
+                    TypeFilter.SURAHS -> stringResource(R.string.hifz_shelf_surahs)
+                    TypeFilter.JUZ -> stringResource(R.string.hifz_shelf_juz)
+                    TypeFilter.PAGES -> stringResource(R.string.hifz_shelf_pages)
                   }
                   Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = if (selected) {
-                      pillAccent.copy(alpha = if (useDark) 0.20f else 0.13f)
+                      palette.solid.copy(alpha = if (useDark) 0.20f else 0.13f)
                     } else {
                       MaterialTheme.colorScheme.surfaceContainerLow
                     },
                     border = BorderStroke(
                       width = 1.dp,
                       color = if (selected) {
-                        pillAccent.copy(alpha = 0.48f)
+                        palette.solid.copy(alpha = 0.48f)
                       } else {
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                       }
                     ),
                     modifier = Modifier
                       .clip(RoundedCornerShape(999.dp))
-                      .clickable(role = Role.RadioButton) { activeFilter = filter }
+                      .clickable(role = Role.RadioButton) { activeTypeFilter = filter }
                   ) {
                     Text(
                       text = label,
                       style = MaterialTheme.typography.labelMedium,
                       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                      color = if (selected) pillAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                      color = if (selected) palette.solid else MaterialTheme.colorScheme.onSurfaceVariant,
                       modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                   }
@@ -377,114 +719,108 @@ class HifzFragment : Fragment() {
             }
           }
 
-          // 3. Gentle "Needs review" Horizontal Shelf (shown in All view when due items exist)
-          if (activeFilter == ShelfFilter.ALL && dueEntries.isNotEmpty()) {
-            item(key = "needs_review_shelf") {
-              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          // 4. Grouped Quiet Spine Shelves (or empty filter notice)
+          if (visibleEntries.isEmpty()) {
+            item(key = "filtered_empty") {
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+              ) {
                 Row(
-                  modifier = Modifier.fillMaxWidth(),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                  ShelfSectionLabel(stringResource(R.string.hifz_shelf_needs_review))
                   Text(
-                    text = "${stringResource(R.string.hifz_shelf_review_all)} ›",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = emerald,
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(8.dp))
-                      .clickable(role = Role.Button) {
-                        val first = dueEntries.firstOrNull() ?: return@clickable
-                        openInHifzMode(first, dueEntries.map { it.id }.toLongArray())
-                      }
-                      .padding(horizontal = 4.dp, vertical = 2.dp)
+                    text = stringResource(R.string.hifz_filter_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                   )
-                }
-
-                LazyRow(
-                  horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                  items(items = dueEntries, key = { "due_${it.id}" }) { entry ->
-                    DueShelfCard(
-                      entry = entry,
-                      scopeLabel = formatHifzEntryScope(context, entry, quranInfo, quranDisplayData),
-                      dueLabel = formatHifzEntryStatus(context, entry, now),
-                      amber = amber,
-                      onClick = { openInHifzMode(entry) },
-                      onLongClick = { actionMenuEntry = entry }
-                    )
+                  TextButton(
+                    onClick = {
+                      activeTypeFilter = TypeFilter.ALL
+                      activeStrengthFilter = null
+                      dueOnlyFilter = false
+                    }
+                  ) {
+                    Text(stringResource(R.string.hifz_filter_clear))
                   }
                 }
               }
             }
-          }
-
-          // 4. Separate Grouped Library Shelves (respecting active quick filter)
-          if (activeFilter == ShelfFilter.DUE && dueEntries.isNotEmpty()) {
-            item(key = "shelf_due_only") {
-              LibraryShelfSection(
-                title = stringResource(R.string.hifz_shelf_needs_review),
-                entries = dueEntries,
-                weakCountByEntryId = weakCountByEntryId,
-                now = now,
-                amber = amber,
-                onOpen = { openInHifzMode(it) },
-                onMore = { actionMenuEntry = it }
-              )
-            }
-          }
-
-          if ((activeFilter == ShelfFilter.ALL || activeFilter == ShelfFilter.AYAHS) && ayahShelf.isNotEmpty()) {
-            item(key = "shelf_ayahs") {
-              LibraryShelfSection(
-                title = stringResource(R.string.hifz_shelf_ayahs),
+          } else if (dueOnlyFilter && activeTypeFilter == TypeFilter.ALL) {
+            libraryShelfSection(
+              sectionKey = "due_only",
+              title = localResources.getString(R.string.hifz_shelf_needs_review),
+              entries = visibleEntries,
+              weakCountByEntryId = weakCountByEntryId,
+              now = now,
+              palette = palette,
+              useDark = useDark,
+              showDeadlines = deadlinesEnabled,
+              onOpen = { openInHifzMode(it) },
+              onMore = { actionMenuEntry = it }
+            )
+          } else {
+            if (ayahShelf.isNotEmpty()) {
+              libraryShelfSection(
+                sectionKey = "ayahs",
+                title = localResources.getString(R.string.hifz_shelf_ayahs),
                 entries = ayahShelf,
                 weakCountByEntryId = weakCountByEntryId,
                 now = now,
-                amber = amber,
+                palette = palette,
+                useDark = useDark,
+                showDeadlines = deadlinesEnabled,
                 onOpen = { openInHifzMode(it) },
                 onMore = { actionMenuEntry = it }
               )
             }
-          }
 
-          if ((activeFilter == ShelfFilter.ALL || activeFilter == ShelfFilter.SURAHS) && surahShelf.isNotEmpty()) {
-            item(key = "shelf_surahs") {
-              LibraryShelfSection(
-                title = stringResource(R.string.hifz_shelf_surahs),
+            if (surahShelf.isNotEmpty()) {
+              libraryShelfSection(
+                sectionKey = "surahs",
+                title = localResources.getString(R.string.hifz_shelf_surahs),
                 entries = surahShelf,
                 weakCountByEntryId = weakCountByEntryId,
                 now = now,
-                amber = amber,
+                palette = palette,
+                useDark = useDark,
+                showDeadlines = deadlinesEnabled,
                 onOpen = { openInHifzMode(it) },
                 onMore = { actionMenuEntry = it }
               )
             }
-          }
 
-          if ((activeFilter == ShelfFilter.ALL || activeFilter == ShelfFilter.JUZ) && juzShelf.isNotEmpty()) {
-            item(key = "shelf_juz") {
-              LibraryShelfSection(
-                title = stringResource(R.string.hifz_shelf_juz),
+            if (juzShelf.isNotEmpty()) {
+              libraryShelfSection(
+                sectionKey = "juz",
+                title = localResources.getString(R.string.hifz_shelf_juz),
                 entries = juzShelf,
                 weakCountByEntryId = weakCountByEntryId,
                 now = now,
-                amber = amber,
+                palette = palette,
+                useDark = useDark,
+                showDeadlines = deadlinesEnabled,
                 onOpen = { openInHifzMode(it) },
                 onMore = { actionMenuEntry = it }
               )
             }
-          }
 
-          if ((activeFilter == ShelfFilter.ALL || activeFilter == ShelfFilter.PAGES) && pageShelf.isNotEmpty()) {
-            item(key = "shelf_pages") {
-              LibraryShelfSection(
-                title = stringResource(R.string.hifz_shelf_pages),
+            if (pageShelf.isNotEmpty()) {
+              libraryShelfSection(
+                sectionKey = "pages",
+                title = localResources.getString(R.string.hifz_shelf_pages),
                 entries = pageShelf,
                 weakCountByEntryId = weakCountByEntryId,
                 now = now,
-                amber = amber,
+                palette = palette,
+                useDark = useDark,
+                showDeadlines = deadlinesEnabled,
                 onOpen = { openInHifzMode(it) },
                 onMore = { actionMenuEntry = it }
               )
@@ -496,7 +832,7 @@ class HifzFragment : Fragment() {
         FloatingActionButton(
           onClick = { showAddSheet = true },
           shape = CircleShape,
-          containerColor = emerald,
+          containerColor = palette.solid,
           contentColor = Color.White,
           modifier = Modifier
             .align(Alignment.BottomEnd)
@@ -513,10 +849,27 @@ class HifzFragment : Fragment() {
       }
     }
 
+    if (showOptionsSheet) {
+      HifzOptionsSheet(
+        deadlinesEnabled = deadlinesEnabled,
+        onToggleDeadlines = { enabled ->
+          quranSettings.isHifzDeadlinesEnabled = enabled
+          deadlinesEnabledState.value = enabled
+          if (!enabled) {
+            dueOnlyFilter = false
+          }
+        },
+        onDismiss = { showOptionsSheet = false }
+      )
+    }
+
     actionMenuEntry?.let { entry ->
+      val fullScope = formatHifzEntryScope(context, entry, quranInfo, quranDisplayData)
+      val fullStatus = formatHifzEntryStatus(context, entry, now, showDeadlines = deadlinesEnabled)
       EntryActionsSheet(
         entry = entry,
-        scopeSummary = formatHifzEntryScope(context, entry, quranInfo, quranDisplayData),
+        scopeSummary = "$fullScope · $fullStatus",
+        spineColor = palette.colorFor(entry.strengthBucket()),
         onPractice = {
           actionMenuEntry = null
           openInHifzMode(entry)
@@ -602,6 +955,7 @@ class HifzFragment : Fragment() {
       HifzEntryReviewModal(
         entry = entry,
         scopeSummary = formatHifzEntryScope(context, entry, quranInfo, quranDisplayData),
+        showDeadlines = deadlinesEnabled,
         onLogReview = { strength ->
           scope.launch {
             hifzEntryDao.logReview(entry.id, strength)
@@ -659,169 +1013,427 @@ class HifzFragment : Fragment() {
     return pages.size
   }
 
-  @Composable
-  private fun ShelfSectionLabel(text: String) {
-    Text(
-      text = text.uppercase(),
-      style = MaterialTheme.typography.labelSmall,
-      fontSize = 11.sp,
-      fontWeight = FontWeight.Bold,
-      letterSpacing = 0.6.sp,
-      color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+  private fun formatCompactPages(context: Context, entry: HifzEntry): String {
+    return if (entry.startPage == entry.endPage) {
+      context.getString(R.string.hifz_page_compact_single, entry.startPage)
+    } else {
+      context.getString(R.string.hifz_page_compact_range, entry.startPage, entry.endPage)
+    }
+  }
+
+  private fun formatCompactSubtitle(context: Context, entry: HifzEntry, weakCount: Int): String {
+    val pages = formatCompactPages(context, entry)
+    val base = when (entry.targetType) {
+      HifzTargetType.SURAH -> pages
+
+      HifzTargetType.JUZ -> {
+        "$pages · ${context.getString(R.string.hifz_page_count_compact, entry.pageCount)}"
+      }
+
+      HifzTargetType.PAGE -> {
+        val startSuraName = quranDisplayData.getSuraName(context, entry.start.sura, false)
+        val endSuraName = quranDisplayData.getSuraName(context, entry.end.sura, false)
+        val suraSpan = if (entry.start.sura == entry.end.sura) {
+          startSuraName
+        } else {
+          "$startSuraName – $endSuraName"
+        }
+        if (entry.startPage == entry.endPage && entry.title.contains(entry.startPage.toString())) {
+          suraSpan
+        } else {
+          "$pages · $suraSpan"
+        }
+      }
+
+      HifzTargetType.AYAH_RANGE -> {
+        val ref = when {
+          entry.start == entry.end -> "${entry.start.sura}:${entry.start.ayah}"
+          entry.start.sura == entry.end.sura -> "${entry.start.sura}:${entry.start.ayah}–${entry.end.ayah}"
+          else -> "${entry.start.sura}:${entry.start.ayah} – ${entry.end.sura}:${entry.end.ayah}"
+        }
+        "$ref · $pages"
+      }
+    }
+    return if (weakCount > 0) "$base · ⚑ $weakCount" else base
+  }
+
+  private fun formatCompactDeadline(
+    context: Context,
+    entry: HifzEntry,
+    nowMillis: Long
+  ): CompactDeadline? {
+    if (entry.isLearning || entry.nextReviewAt <= 0L) return null
+    val diff = entry.nextReviewAt - nowMillis
+    val dayMs = TimeUnit.DAYS.toMillis(1)
+    return if (diff <= 0L) {
+      val overdueDays = ((-diff) / dayMs).toInt()
+      if (overdueDays <= 0) {
+        CompactDeadline(
+          label = context.getString(R.string.hifz_due_today),
+          urgency = DeadlineUrgency.TODAY
+        )
+      } else {
+        CompactDeadline(
+          label = context.getString(R.string.hifz_overdue_short, overdueDays),
+          urgency = DeadlineUrgency.OVERDUE
+        )
+      }
+    } else {
+      val inDays = max(1, ((diff + dayMs - 1) / dayMs).toInt())
+      CompactDeadline(
+        label = context.getString(R.string.hifz_due_in_short, inDays),
+        urgency = DeadlineUrgency.UPCOMING
+      )
+    }
   }
 
   @Composable
-  private fun DueShelfCard(
-    entry: HifzEntry,
-    scopeLabel: String,
-    dueLabel: String,
-    amber: Color,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
+  private fun MasteryBreakdownBar(
+    bucketCounts: Map<HifzStrengthBucket, Int>,
+    palette: HifzPalette
   ) {
-    Surface(
-      shape = RoundedCornerShape(14.dp),
-      color = MaterialTheme.colorScheme.surfaceContainerLow,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    val orderedSegments = listOf(
+      HifzStrengthBucket.SOLID,
+      HifzStrengthBucket.HESITATED,
+      HifzStrengthBucket.NEEDS_WORK,
+      HifzStrengthBucket.LEARNING
+    ).mapNotNull { bucket ->
+      val count = bucketCounts[bucket] ?: 0
+      if (count > 0) bucket to count else null
+    }
+
+    if (orderedSegments.isEmpty()) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(5.dp)
+          .clip(RoundedCornerShape(999.dp))
+          .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+      )
+      return
+    }
+
+    Row(
       modifier = Modifier
-        .width(172.dp)
-        .clip(RoundedCornerShape(14.dp))
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .fillMaxWidth()
+        .height(5.dp)
+        .clip(RoundedCornerShape(999.dp)),
+      horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-      Column(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-      ) {
-        Surface(
-          shape = RoundedCornerShape(999.dp),
-          color = amber.copy(alpha = 0.14f)
-        ) {
-          Text(
-            text = dueLabel,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = amber,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-          )
-        }
-        Text(
-          text = entry.title,
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-        Text(
-          text = scopeLabel,
-          style = MaterialTheme.typography.bodySmall,
-          fontSize = 11.5.sp,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+      orderedSegments.forEach { (bucket, count) ->
+        Box(
+          modifier = Modifier
+            .weight(count.toFloat())
+            .fillMaxHeight()
+            .background(palette.colorFor(bucket))
         )
       }
     }
   }
 
   @Composable
-  private fun LibraryShelfSection(
+  private fun ShelfSectionLabel(text: String, count: Int) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 2.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+      Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Text(
+        text = count.toString(),
+        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+      )
+    }
+  }
+
+  private fun LazyListScope.libraryShelfSection(
+    sectionKey: String,
     title: String,
     entries: List<HifzEntry>,
     weakCountByEntryId: Map<Long, Int>,
     now: Long,
-    amber: Color,
+    palette: HifzPalette,
+    useDark: Boolean,
+    showDeadlines: Boolean,
+    onOpen: (HifzEntry) -> Unit,
+    onMore: (HifzEntry) -> Unit
+  ) {
+    item(key = "header_$sectionKey", contentType = "shelf_header") {
+      Box(modifier = Modifier.padding(bottom = 7.dp)) {
+        ShelfSectionLabel(text = title, count = entries.size)
+      }
+    }
+    itemsIndexed(
+      items = entries,
+      key = { _, entry -> "${sectionKey}_${entry.id}" },
+      contentType = { _, _ -> "hifz_entry_row" }
+    ) { idx, entry ->
+      val isFirst = idx == 0
+      val isLast = idx == entries.lastIndex
+      HifzShelfEntryRow(
+        entry = entry,
+        weakCount = weakCountByEntryId[entry.id] ?: 0,
+        now = now,
+        palette = palette,
+        useDark = useDark,
+        showDeadlines = showDeadlines,
+        isFirst = isFirst,
+        isLast = isLast,
+        onOpen = onOpen,
+        onMore = onMore
+      )
+    }
+  }
+
+  @Composable
+  private fun HifzShelfEntryRow(
+    entry: HifzEntry,
+    weakCount: Int,
+    now: Long,
+    palette: HifzPalette,
+    useDark: Boolean,
+    showDeadlines: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
     onOpen: (HifzEntry) -> Unit,
     onMore: (HifzEntry) -> Unit
   ) {
     val context = LocalContext.current
     val rowDensity = rowDensityState.value
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-      ShelfSectionLabel(title)
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-      ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          entries.forEachIndexed { idx, entry ->
-            val scopeText = formatHifzEntryScope(context, entry, quranInfo, quranDisplayData)
-            val weakCount = weakCountByEntryId[entry.id] ?: 0
-            val subtitle = if (weakCount > 0) "$scopeText · ⚑ $weakCount" else scopeText
-            val isDue = entry.isDue(now)
-            // Keep rows calm: omit repetitive "Learning" labels; only display meaningful due/review dates
-            val statusText = if (entry.isLearning) null else formatHifzEntryStatus(context, entry, now)
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    val spineColor = palette.colorFor(entry.strengthBucket())
+    val subtitle = remember(entry.id, entry.targetType, entry.start, entry.end, entry.startPage, entry.endPage, entry.title, weakCount) {
+      formatCompactSubtitle(context, entry, weakCount)
+    }
+    val deadline = remember(entry.id, entry.status, entry.nextReviewAt, showDeadlines, now) {
+      if (showDeadlines) formatCompactDeadline(context, entry, now) else null
+    }
 
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
-                .combinedClickable(
-                  onClick = { onOpen(entry) },
-                  onLongClick = { onMore(entry) }
-                )
-                .padding(
-                  start = 14.dp,
-                  end = 6.dp,
-                  top = rowDensity.composeVerticalPaddingDp.dp,
-                  bottom = rowDensity.composeVerticalPaddingDp.dp
-                ),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-              ) {
-                Text(
-                  text = entry.title,
-                  style = MaterialTheme.typography.bodyMedium,
-                  fontSize = rowDensity.titleSp.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.onSurface,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                  text = subtitle,
-                  style = MaterialTheme.typography.bodySmall,
-                  fontSize = rowDensity.subtitleSp.sp,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
+    val containerModifier = when {
+      isFirst && isLast -> Modifier
+        .fillMaxWidth()
+        .padding(bottom = 12.dp)
+        .background(cardColor, SINGLE_CARD_SHAPE)
+        .border(1.dp, borderColor, SINGLE_CARD_SHAPE)
+
+      !isFirst && !isLast -> Modifier
+        .fillMaxWidth()
+        .background(cardColor)
+        .drawWithContent {
+          drawContent()
+          val strokePx = 1.dp.toPx()
+          val half = strokePx / 2f
+          drawLine(borderColor, Offset(half, 0f), Offset(half, size.height), strokePx)
+          drawLine(borderColor, Offset(size.width - half, 0f), Offset(size.width - half, size.height), strokePx)
+        }
+
+      else -> {
+        val shape = if (isFirst) TOP_CARD_SHAPE else BOTTOM_CARD_SHAPE
+        Modifier
+          .fillMaxWidth()
+          .padding(bottom = if (isLast) 12.dp else 0.dp)
+          .clip(shape)
+          .background(cardColor)
+          .drawWithContent {
+            drawContent()
+            val strokePx = 1.dp.toPx()
+            val half = strokePx / 2f
+            val radiusPx = 16.dp.toPx()
+            val top = if (isFirst) half else -(radiusPx + strokePx)
+            val bottom = if (isLast) size.height - half else size.height + radiusPx + strokePx
+            drawRoundRect(
+              color = borderColor,
+              topLeft = Offset(half, top),
+              size = Size(size.width - strokePx, bottom - top),
+              cornerRadius = CornerRadius(radiusPx, radiusPx),
+              style = Stroke(width = strokePx)
+            )
+          }
+      }
+    }
+
+    Column(modifier = containerModifier) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
+          .combinedClickable(
+            onClick = { onOpen(entry) },
+            onLongClick = { onMore(entry) }
+          )
+          .padding(
+            start = 13.dp,
+            end = 14.dp,
+            top = rowDensity.composeVerticalPaddingDp.dp,
+            bottom = rowDensity.composeVerticalPaddingDp.dp
+          ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
+      ) {
+        // 4dp vertical left spine encoding memorization state (matches Collections)
+        Box(
+          modifier = Modifier
+            .width(4.dp)
+            .height(rowDensity.spineHeightDp.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(spineColor)
+        )
+
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+          Text(
+            text = entry.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontSize = rowDensity.titleSp.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            fontSize = rowDensity.subtitleSp.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+
+        if (showDeadlines) {
+          if (deadline != null) {
+            when (deadline.urgency) {
+              DeadlineUrgency.OVERDUE,
+              DeadlineUrgency.TODAY -> {
+                val accent = if (deadline.urgency == DeadlineUrgency.OVERDUE) {
+                  palette.needsWork
+                } else {
+                  palette.hesitated
+                }
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = accent.copy(alpha = if (useDark) 0.20f else 0.13f)
+                ) {
+                  Text(
+                    text = deadline.label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                  )
+                }
               }
-              if (statusText != null) {
-                Spacer(modifier = Modifier.width(8.dp))
+
+              DeadlineUrgency.UPCOMING -> {
                 Text(
-                  text = statusText,
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = if (isDue) FontWeight.Bold else FontWeight.Medium,
-                  color = if (isDue) amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                  text = deadline.label,
+                  style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.Medium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
                   maxLines = 1
                 )
               }
-              IconButton(
-                onClick = { onMore(entry) },
-                modifier = Modifier.size(32.dp)
-              ) {
-                Icon(
-                  imageVector = QuranIcons.ChevronRight,
-                  contentDescription = stringResource(R.string.hifz_shelf_more_actions),
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                  modifier = Modifier.size(18.dp)
-                )
-              }
             }
+          } else {
+            Box(
+              modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(palette.learning.copy(alpha = 0.55f))
+            )
+          }
+        }
+      }
 
-            if (idx < entries.lastIndex) {
-              HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                modifier = Modifier.padding(horizontal = 14.dp)
+      if (!isLast) {
+        HorizontalDivider(
+          color = dividerColor,
+          modifier = Modifier.padding(horizontal = 14.dp)
+        )
+      }
+    }
+  }
+
+  @Composable
+  private fun HifzOptionsSheet(
+    deadlinesEnabled: Boolean,
+    onToggleDeadlines: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+  ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+      onDismissRequest = onDismiss,
+      sheetState = sheetState,
+      containerColor = MaterialTheme.colorScheme.surface,
+      contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 18.dp)
+          .padding(bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Text(
+          text = stringResource(R.string.hifz_options_title),
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold
+        )
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.Switch) { onToggleDeadlines(!deadlinesEnabled) }
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+              Text(
+                text = stringResource(R.string.hifz_deadlines_title),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Text(
+                text = stringResource(R.string.hifz_deadlines_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
               )
             }
+            Switch(
+              checked = deadlinesEnabled,
+              onCheckedChange = onToggleDeadlines
+            )
           }
         }
       }
@@ -832,6 +1444,7 @@ class HifzFragment : Fragment() {
   private fun EntryActionsSheet(
     entry: HifzEntry,
     scopeSummary: String,
+    spineColor: Color,
     onPractice: () -> Unit,
     onLogReview: () -> Unit,
     onEdit: () -> Unit,
@@ -853,18 +1466,34 @@ class HifzFragment : Fragment() {
           .padding(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        Text(
-          text = entry.title,
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-        Text(
-          text = scopeSummary,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Box(
+            modifier = Modifier
+              .width(4.dp)
+              .height(34.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(spineColor)
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = entry.title,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Text(
+              text = scopeSummary,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Button(
           onClick = onPractice,
@@ -970,6 +1599,10 @@ class HifzFragment : Fragment() {
   }
 
   companion object {
+    private val SINGLE_CARD_SHAPE = RoundedCornerShape(16.dp)
+    private val TOP_CARD_SHAPE = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    private val BOTTOM_CARD_SHAPE = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+
     fun newInstance(): HifzFragment = HifzFragment()
   }
 }

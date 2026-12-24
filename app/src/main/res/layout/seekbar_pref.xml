@@ -1,81 +1,96 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="match_parent"
-              android:layout_height="wrap_content"
-              android:minHeight="?attr/listPreferredItemHeight"
-              android:gravity="center_vertical"
-              android:padding="16dp"
-              android:background="?attr/selectableItemBackground"
-              android:orientation="vertical"
-    >
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="64dp"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="13dp"
+    android:paddingBottom="13dp">
 
-  <TextView
-      android:id="@android:id/title"
-      android:layout_width="wrap_content"
+  <LinearLayout
+      android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:singleLine="true"
-      android:textAppearance="@style/TextAppearance.AppCompat.Medium"
-      android:textColor="?android:attr/textColorPrimary"
-      android:textSize="16sp"
-      android:ellipsize="marquee"
-      android:fadingEdge="horizontal"
-      />
+      android:gravity="center_vertical"
+      android:orientation="horizontal">
+
+    <TextView
+        android:id="@android:id/title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:textColor="@color/text_primary"
+        android:textSize="14.5sp" />
+
+    <TextView
+        android:id="@+id/value"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/collection_badge_background"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:minWidth="34dp"
+        android:paddingStart="8dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="2dp"
+        android:textColor="@color/accent_navy_gold"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <View
+        android:id="@+id/preview_square"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="8dp"
+        android:visibility="gone" />
+  </LinearLayout>
 
   <TextView
       android:id="@android:id/summary"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:textAppearance="@style/TextAppearance.AppCompat.Small"
-      android:textColor="?android:attr/textColorSecondary"
-      android:maxLines="4"
-      />
+      android:layout_marginTop="2dp"
+      android:maxLines="3"
+      android:textColor="@color/sura_details_color"
+      android:textSize="12.5sp" />
 
-  <LinearLayout
+  <SeekBar
+      android:id="@+id/seekbar"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:orientation="horizontal"
-      >
-
-    <SeekBar
-        android:id="@+id/seekbar"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_gravity="center_vertical"
-        android:paddingVertical="8dp"
-        />
-
-    <TextView
-        android:id="@+id/value"
-        android:layout_width="36dp"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical"
-        />
-
-    <View
-        android:id="@+id/preview_square"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:visibility="gone"
-        android:layout_gravity="center_vertical"
-      />
-  </LinearLayout>
+      android:layout_marginTop="6dp"
+      android:paddingStart="4dp"
+      android:paddingEnd="4dp"
+      android:paddingVertical="6dp"
+      android:progressTint="@color/accent_navy_gold"
+      android:thumbTint="@color/accent_navy_gold" />
 
   <TextView
       android:id="@+id/pref_preview"
-      android:layout_width="wrap_content"
+      android:layout_width="match_parent"
       android:layout_height="wrap_content"
+      android:layout_marginTop="6dp"
+      android:background="@color/surface"
+      android:gravity="center"
+      android:paddingStart="12dp"
+      android:paddingTop="8dp"
+      android:paddingEnd="12dp"
+      android:paddingBottom="8dp"
       android:text="@string/prefs_preview"
-      android:layout_gravity="center"
-      />
-
+      android:textColor="@color/text_primary" />
 
   <LinearLayout
       android:id="@android:id/widget_frame"
       android:layout_width="wrap_content"
-      android:layout_height="match_parent"
+      android:layout_height="wrap_content"
       android:gravity="center_vertical"
       android:orientation="vertical"
-      />
-
+      android:visibility="gone" />
 </LinearLayout>

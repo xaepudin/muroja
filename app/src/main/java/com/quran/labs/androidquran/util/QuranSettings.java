@@ -108,7 +108,7 @@ public class QuranSettings implements PageThemeSettings {
   }
 
   public boolean isKeepNavigationBarVisible() {
-    return prefs.getBoolean(PREF_KEEP_NAVIGATION_BAR, false);
+    return prefs.getBoolean(PREF_KEEP_NAVIGATION_BAR, true);
   }
 
   public void setKeepNavigationBarVisible(boolean keepVisible) {
@@ -267,6 +267,14 @@ public class QuranSettings implements PageThemeSettings {
 
   public void setShowKhatamPlan(boolean show) {
     prefs.edit().putBoolean(PREF_SHOW_KHATAM_PLAN, show).apply();
+  }
+
+  public boolean isHifzDeadlinesEnabled() {
+    return prefs.getBoolean(Constants.PREF_HIFZ_DEADLINES_ENABLED, true);
+  }
+
+  public void setHifzDeadlinesEnabled(boolean enabled) {
+    prefs.edit().putBoolean(Constants.PREF_HIFZ_DEADLINES_ENABLED, enabled).apply();
   }
 
   public String getHifzSortBy() {
@@ -636,6 +644,73 @@ public class QuranSettings implements PageThemeSettings {
 
   public void setListRowDensity(String densityKey) {
     prefs.edit().putString(Constants.PREF_LIST_ROW_DENSITY, densityKey).apply();
+  }
+
+  public boolean hasCompletedOnboarding() {
+    return prefs.getBoolean(Constants.PREF_ONBOARDING_COMPLETED, false);
+  }
+
+  public void setOnboardingCompleted(boolean completed) {
+    prefs.edit().putBoolean(Constants.PREF_ONBOARDING_COMPLETED, completed).apply();
+  }
+
+  public boolean hasSeenSearchTip() {
+    return prefs.getBoolean(Constants.PREF_TIP_SEARCH_SEEN, false);
+  }
+
+  public void setSearchTipSeen(boolean seen) {
+    prefs.edit().putBoolean(Constants.PREF_TIP_SEARCH_SEEN, seen).apply();
+  }
+
+  public boolean hasSeenKhatamPlanTip() {
+    return prefs.getBoolean(Constants.PREF_TIP_KHATAM_PLAN_SEEN, false);
+  }
+
+  public void setKhatamPlanTipSeen(boolean seen) {
+    prefs.edit().putBoolean(Constants.PREF_TIP_KHATAM_PLAN_SEEN, seen).apply();
+  }
+
+  public boolean hasSeenHifzStartEyeTip() {
+    return prefs.getBoolean(Constants.PREF_TIP_HIFZ_START_EYE_SEEN, false);
+  }
+
+  public void setHifzStartEyeTipSeen(boolean seen) {
+    prefs.edit().putBoolean(Constants.PREF_TIP_HIFZ_START_EYE_SEEN, seen).apply();
+  }
+
+  public boolean hasSeenHifzGesturesTip() {
+    return prefs.getBoolean(Constants.PREF_TIP_HIFZ_GESTURES_SEEN, false);
+  }
+
+  public void setHifzGesturesTipSeen(boolean seen) {
+    prefs.edit().putBoolean(Constants.PREF_TIP_HIFZ_GESTURES_SEEN, seen).apply();
+  }
+
+  public boolean hasSeenMushafHoldTip() {
+    return prefs.getBoolean(Constants.PREF_TIP_MUSHAF_HOLD_SEEN, false);
+  }
+
+  public void setMushafHoldTipSeen(boolean seen) {
+    prefs.edit().putBoolean(Constants.PREF_TIP_MUSHAF_HOLD_SEEN, seen).apply();
+  }
+
+  public boolean hasSeenTadabburDotTip() {
+    return prefs.getBoolean(Constants.PREF_TIP_TADABBUR_DOT_SEEN, false);
+  }
+
+  public void setTadabburDotTipSeen(boolean seen) {
+    prefs.edit().putBoolean(Constants.PREF_TIP_TADABBUR_DOT_SEEN, seen).apply();
+  }
+
+  public void resetCoachmarkTips() {
+    prefs.edit()
+        .putBoolean(Constants.PREF_TIP_SEARCH_SEEN, false)
+        .putBoolean(Constants.PREF_TIP_KHATAM_PLAN_SEEN, false)
+        .putBoolean(Constants.PREF_TIP_HIFZ_START_EYE_SEEN, false)
+        .putBoolean(Constants.PREF_TIP_HIFZ_GESTURES_SEEN, false)
+        .putBoolean(Constants.PREF_TIP_MUSHAF_HOLD_SEEN, false)
+        .putBoolean(Constants.PREF_TIP_TADABBUR_DOT_SEEN, false)
+        .apply();
   }
 
   public boolean wantArabicInTranslationView() {

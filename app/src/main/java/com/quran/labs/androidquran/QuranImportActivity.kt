@@ -1,11 +1,17 @@
 package com.quran.labs.androidquran
 
+import android.content.res.ColorStateList
 import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.quran.data.model.bookmark.BookmarkData
 import com.quran.labs.androidquran.presenter.QuranImportPresenter
 import com.quran.labs.androidquran.ui.util.ToastCompat
@@ -22,6 +28,23 @@ class QuranImportActivity : AppCompatActivity(), ActivityCompat.OnRequestPermiss
     super.onCreate(savedInstanceState)
     val quranApp = application as QuranApplication
     quranApp.applicationComponent.inject(this)
+    setTitle(R.string.prefs_import_title)
+    val root = FrameLayout(this).apply {
+      setBackgroundColor(ContextCompat.getColor(this@QuranImportActivity, R.color.surface))
+      addView(
+        ProgressBar(this@QuranImportActivity).apply {
+          indeterminateTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this@QuranImportActivity, R.color.accent_navy_gold)
+          )
+        },
+        FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT,
+          Gravity.CENTER
+        )
+      )
+    }
+    setContentView(root)
   }
 
   override fun onResume() {
@@ -36,7 +59,11 @@ class QuranImportActivity : AppCompatActivity(), ActivityCompat.OnRequestPermiss
 
   override fun onDestroy() {
     presenter.unbind(this)
+    if (isFinishing) {
+      presenter.onActivityFinished()
+    }
     alertDialog?.dismiss()
+    alertDialog = null
     super.onDestroy()
   }
 
@@ -49,7 +76,7 @@ class QuranImportActivity : AppCompatActivity(), ActivityCompat.OnRequestPermiss
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
   }
 
-  fun isShowingDialog(): Boolean = alertDialog != null
+  fun isShowingDialog(): Boolean = alertDialog?.isShowing == true
 
   fun showImportConfirmationDialog(bookmarkData: BookmarkData) {
     val collectionCount = if (bookmarkData.collections.isNotEmpty()) {
@@ -98,6 +125,7 @@ class QuranImportActivity : AppCompatActivity(), ActivityCompat.OnRequestPermiss
       baseMessage
     }
     val builder = AlertDialog.Builder(this).apply {
+      setTitle(R.string.prefs_import_title)
       setMessage(dialogMessage)
       setPositiveButton(R.string.import_data) { _, _ ->
         presenter.importData(bookmarkData)
@@ -123,8 +151,10 @@ class QuranImportActivity : AppCompatActivity(), ActivityCompat.OnRequestPermiss
 
   private fun showErrorInternal(@StringRes messageId: Int) {
     val builder = AlertDialog.Builder(this).apply {
+      setTitle(R.string.prefs_import_title)
       setMessage(messageId)
       setPositiveButton(android.R.string.ok) { _, _ -> finish() }
+      setOnCancelListener { finish() }
     }
     alertDialog = builder.show()
   }

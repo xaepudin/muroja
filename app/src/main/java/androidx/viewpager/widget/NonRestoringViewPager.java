@@ -1,9 +1,11 @@
 package androidx.viewpager.widget;
 
 import android.content.Context;
+import android.os.Build;
 import android.os.Parcelable;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
+import android.view.View;
 
 /**
  * NonRestoringViewPager is a hack to sometimes prevent ViewPager from restoring its
@@ -27,13 +29,56 @@ import android.view.MotionEvent;
 public class NonRestoringViewPager extends ViewPager {
   private boolean isRestoring = false;
   private boolean useDefaultImplementation;
+  private boolean hardwareLayersActive = false;
 
   public NonRestoringViewPager(Context context) {
     super(context);
+    initSmoothPaging();
   }
 
   public NonRestoringViewPager(Context context, AttributeSet attrs) {
     super(context, attrs);
+    initSmoothPaging();
+  }
+
+  private void initSmoothPaging() {
+    addOnPageChangeListener(new SimpleOnPageChangeListener() {
+      @Override
+      public void onPageScrollStateChanged(int state) {
+        final boolean scrolling = state != SCROLL_STATE_IDLE;
+        setChildrenHardwareLayers(scrolling);
+        updateFrameRateCategory(scrolling);
+      }
+    });
+  }
+
+  private void setChildrenHardwareLayers(boolean enabled) {
+    if (hardwareLayersActive == enabled) {
+      return;
+    }
+    hardwareLayersActive = enabled;
+    final int layerType = enabled ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
+    for (int i = 0; i < getChildCount(); i++) {
+      final View child = getChildAt(i);
+      if (child.getLayerType() != layerType) {
+        child.setLayerType(layerType, null);
+      }
+    }
+  }
+
+  private void updateFrameRateCategory(boolean high) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+      setRequestedFrameRate(
+          high ? REQUESTED_FRAME_RATE_CATEGORY_HIGH : REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+      );
+    }
+  }
+
+  @Override
+  protected void onDetachedFromWindow() {
+    setChildrenHardwareLayers(false);
+    updateFrameRateCategory(false);
+    super.onDetachedFromWindow();
   }
 
   public void setIsDualPagesInLandscape(boolean isDualPagesInLandscape) {

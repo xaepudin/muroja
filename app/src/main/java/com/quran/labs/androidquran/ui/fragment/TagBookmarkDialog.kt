@@ -65,6 +65,11 @@ open class TagBookmarkDialog : DialogFragment() {
     val listview = ListView(context)
     listview.adapter = adapter
     listview.choiceMode = ListView.CHOICE_MODE_MULTIPLE
+    listview.divider = null
+    listview.dividerHeight = 0
+    val topPad = (8 * resources.displayMetrics.density).toInt()
+    listview.setPadding(0, topPad, 0, topPad)
+    listview.clipToPadding = false
     listview.onItemClickListener =
       OnItemClickListener { _: AdapterView<*>?, view: View, position: Int, _: Long ->
         if (adapter.isAddTagPosition(position)) {
@@ -95,6 +100,7 @@ open class TagBookmarkDialog : DialogFragment() {
 
   override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
     val builder = Builder(requireActivity(), R.style.QuranDialogTheme)
+    builder.setTitle(R.string.collections_title)
     builder.setView(createTagsListView())
     builder.setPositiveButton(R.string.dialog_ok) { _: DialogInterface?, _: Int -> }
     builder.setNegativeButton(com.quran.mobile.common.ui.core.R.string.cancel) { _: DialogInterface?, _: Int -> dismiss() }

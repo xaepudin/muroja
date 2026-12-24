@@ -4,6 +4,16 @@
   <style name="Quran" parent="Theme.AppCompat">
     <item name="quranAccent">@color/accent_navy_gold</item>
     <item name="colorAccent">?attr/quranAccent</item>
+    <item name="alertDialogTheme">@style/QuranDialogTheme</item>
+    <item name="android:alertDialogTheme">@style/QuranDialogTheme</item>
+    <item name="dialogTheme">@style/QuranDialog</item>
+    <item name="popupMenuStyle">@style/MurojaPopupMenuStyle</item>
+    <item name="actionOverflowMenuStyle">@style/MurojaOverflowMenuStyle</item>
+    <item name="listPopupWindowStyle">@style/MurojaListPopupWindowStyle</item>
+    <item name="android:popupMenuStyle">@style/MurojaPopupMenuStyle</item>
+    <item name="android:listPopupWindowStyle">@style/MurojaListPopupWindowStyle</item>
+    <item name="textAppearanceLargePopupMenu">@style/MurojaPopupMenuTextAppearance</item>
+    <item name="textAppearanceSmallPopupMenu">@style/MurojaPopupMenuTextAppearance</item>
     <item name="spinnerStyle">?attr/actionDropDownStyle</item>
     <item name="spinnerDropDownItemStyle">@style/SherlockDropDownItem</item>
     <item name="spinnerItemStyle">@style/SherlockSpinnerItem</item>
@@ -13,6 +23,16 @@
     <item name="android:windowBackground">@color/surface</item>
     <item name="quranAccent">@color/accent_navy_gold</item>
     <item name="colorAccent">?attr/quranAccent</item>
+    <item name="alertDialogTheme">@style/QuranDialogTheme</item>
+    <item name="android:alertDialogTheme">@style/QuranDialogTheme</item>
+    <item name="dialogTheme">@style/QuranDialog</item>
+    <item name="popupMenuStyle">@style/MurojaPopupMenuStyle</item>
+    <item name="actionOverflowMenuStyle">@style/MurojaOverflowMenuStyle</item>
+    <item name="listPopupWindowStyle">@style/MurojaListPopupWindowStyle</item>
+    <item name="android:popupMenuStyle">@style/MurojaPopupMenuStyle</item>
+    <item name="android:listPopupWindowStyle">@style/MurojaListPopupWindowStyle</item>
+    <item name="textAppearanceLargePopupMenu">@style/MurojaPopupMenuTextAppearance</item>
+    <item name="textAppearanceSmallPopupMenu">@style/MurojaPopupMenuTextAppearance</item>
     <item name="windowActionModeOverlay">true</item>
     <item name="spinnerStyle">?attr/actionDropDownStyle</item>
     <item name="spinnerDropDownItemStyle">@style/SherlockDropDownItem</item>
@@ -26,10 +46,50 @@
     <item name="colorAccent">?attr/quranAccent</item>
     <item name="colorPrimary">@color/toolbar</item>
     <item name="iconTint">@color/icon_tint</item>
+    <item name="preferenceTheme">@style/MurojaPreferenceTheme</item>
+    <item name="alertDialogTheme">@style/QuranDialogTheme</item>
+    <item name="android:alertDialogTheme">@style/QuranDialogTheme</item>
+    <item name="dialogTheme">@style/QuranDialog</item>
+    <item name="popupMenuStyle">@style/MurojaPopupMenuStyle</item>
+    <item name="actionOverflowMenuStyle">@style/MurojaOverflowMenuStyle</item>
+    <item name="listPopupWindowStyle">@style/MurojaListPopupWindowStyle</item>
+    <item name="android:popupMenuStyle">@style/MurojaPopupMenuStyle</item>
+    <item name="android:listPopupWindowStyle">@style/MurojaListPopupWindowStyle</item>
+    <item name="textAppearanceLargePopupMenu">@style/MurojaPopupMenuTextAppearance</item>
+    <item name="textAppearanceSmallPopupMenu">@style/MurojaPopupMenuTextAppearance</item>
     <item name="windowActionModeOverlay">true</item>
     <item name="spinnerStyle">?attr/actionDropDownStyle</item>
     <item name="spinnerDropDownItemStyle">@style/SherlockDropDownItem</item>
     <item name="spinnerItemStyle">@style/SherlockSpinnerItem</item>
+  </style>
+
+  <style name="MurojaPreferenceTheme" parent="@style/PreferenceThemeOverlay">
+    <item name="preferenceCategoryStyle">@style/MurojaPreferenceCategoryStyle</item>
+    <item name="preferenceStyle">@style/MurojaPreferenceStyle</item>
+    <item name="dialogPreferenceStyle">@style/MurojaPreferenceStyle</item>
+    <item name="switchPreferenceCompatStyle">@style/MurojaSwitchPreferenceStyle</item>
+    <item name="checkBoxPreferenceStyle">@style/MurojaCheckBoxPreferenceStyle</item>
+  </style>
+
+  <style name="MurojaPreferenceCategoryStyle" parent="@style/Preference.Category.Material">
+    <item name="android:layout">@layout/preference_muroja_category</item>
+    <item name="iconSpaceReserved">false</item>
+  </style>
+
+  <style name="MurojaPreferenceStyle" parent="@style/Preference.Material">
+    <item name="android:layout">@layout/preference_muroja_item</item>
+    <item name="iconSpaceReserved">false</item>
+  </style>
+
+  <style name="MurojaCheckBoxPreferenceStyle" parent="@style/Preference.CheckBoxPreference.Material">
+    <item name="android:layout">@layout/preference_muroja_item</item>
+    <item name="iconSpaceReserved">false</item>
+  </style>
+
+  <style name="MurojaSwitchPreferenceStyle" parent="@style/Preference.SwitchPreferenceCompat.Material">
+    <item name="android:layout">@layout/preference_muroja_item</item>
+    <item name="android:widgetLayout">@layout/preference_muroja_switch</item>
+    <item name="iconSpaceReserved">false</item>
   </style>
 
   <style name="QuranToolBarActionButton" parent="Widget.AppCompat.ActionButton">
@@ -47,5 +107,11 @@
   <style name="QuranDialog" parent="Theme.AppCompat.DayNight.Dialog">
     <item name="quranAccent">@color/accent_navy_gold</item>
     <item name="colorAccent">?attr/quranAccent</item>
+    <item name="alertDialogTheme">@style/QuranDialogTheme</item>
+    <item name="android:windowBackground">@drawable/muroja_dialog_background</item>
+    <item name="android:textColorPrimary">@color/text_primary</item>
+    <item name="android:textColorSecondary">@color/sura_details_color</item>
+    <item name="android:backgroundDimAmount">0.42</item>
+    <item name="dialogCornerRadius">22dp</item>
   </style>
 </resources>

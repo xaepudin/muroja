@@ -1167,4 +1167,123 @@ object CollectionComposeSheets {
       }
     }
   }
+
+  fun showRenameEntrySheet(
+    activity: FragmentActivity,
+    title: String,
+    nameHint: String,
+    noteHint: String,
+    initialName: String,
+    initialNote: String,
+    positiveLabel: String,
+    requiredError: String,
+    onConfirm: (name: String, note: String) -> Unit
+  ) {
+    hostSheet(activity) { dismiss ->
+      val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+      val scope = rememberCoroutineScope()
+      var name by remember { mutableStateOf(initialName) }
+      var note by remember { mutableStateOf(initialNote) }
+      var showNameError by remember { mutableStateOf(false) }
+
+      fun close(after: (() -> Unit)? = null) {
+        scope.launch {
+          try { sheetState.hide() } finally {
+            dismiss()
+            after?.invoke()
+          }
+        }
+      }
+
+      ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+              text = title,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { close() }) {
+              Icon(imageVector = QuranIcons.Close, contentDescription = null)
+            }
+          }
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          OutlinedTextField(
+            value = name,
+            onValueChange = {
+              name = it
+              if (showNameError && it.trim().isNotEmpty()) showNameError = false
+            },
+            label = { Text(nameHint) },
+            isError = showNameError,
+            supportingText = if (showNameError) {
+              { Text(requiredError) }
+            } else {
+              null
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+          )
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          OutlinedTextField(
+            value = note,
+            onValueChange = { note = it.take(240) },
+            label = { Text(noteHint) },
+            maxLines = 3,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+          )
+
+          Spacer(modifier = Modifier.height(16.dp))
+
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            OutlinedButton(
+              onClick = { close() },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(stringResource(android.R.string.cancel))
+            }
+            Button(
+              onClick = {
+                val trimmedName = name.trim()
+                if (trimmedName.isEmpty()) {
+                  showNameError = true
+                } else {
+                  val trimmedNote = note.trim()
+                  close { onConfirm(trimmedName, trimmedNote) }
+                }
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(positiveLabel)
+            }
+          }
+        }
+      }
+    }
+  }
 }

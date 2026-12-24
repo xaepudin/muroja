@@ -4,10 +4,14 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
+import android.os.MessageQueue
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
@@ -18,6 +22,12 @@ import androidx.appcompat.app.AlertDialog.Builder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import androidx.appcompat.widget.Toolbar
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -40,6 +50,7 @@ import com.quran.labs.androidquran.QuranPreferenceActivity
 import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.ShortcutsActivity
 import com.quran.labs.androidquran.ayahsearch.AyahSearchActivity
+import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.data.Constants
 import com.quran.labs.androidquran.data.QuranDisplayData
 import com.quran.labs.androidquran.feature.reading.model.LatestPageTracker
@@ -62,6 +73,8 @@ import com.quran.labs.androidquran.ui.helpers.JumpDestination
 import com.quran.labs.androidquran.ui.helpers.QuranNavigator
 import com.quran.labs.androidquran.ui.helpers.QuranRow
 import com.quran.labs.androidquran.ui.helpers.RecentPagesDialog
+import com.quran.labs.androidquran.ui.onboarding.QuietWhisperCoachmark
+import com.quran.labs.androidquran.ui.onboarding.WhisperCaretPosition
 import com.quran.labs.androidquran.util.AudioUtils
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.labs.androidquran.util.QuranUtils
@@ -137,6 +150,19 @@ class QuranActivity : AppCompatActivity(),
   lateinit var unifiedCollectionMigrator: UnifiedCollectionMigrator
 
   private var jumpToPageOnResume: Int? = null
+  private var homeCoachmarkOverlay: ComposeView? = null
+  private var homeCoachmarkContentSet = false
+  private var offscreenWarmupIdleHandler: MessageQueue.IdleHandler? = null
+  private val activeHomeCoachmark = mutableStateOf<HomeCoachmark?>(null)
+  private val searchWhisperCaretEndDp = mutableStateOf(62.dp)
+  private var homeTopInsetPx: Int = 0
+  private var homeLeftInsetPx: Int = 0
+  private var homeRightInsetPx: Int = 0
+
+  private enum class HomeCoachmark {
+    SEARCH,
+    KHATAM_PLAN
+  }
 
   public override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -151,11 +177,16 @@ class QuranActivity : AppCompatActivity(),
 
     registerBackPressedCallbacks()
     setContentView(R.layout.quran_index)
+    // Avoid full-screen window background overdraw; the root container paints @color/surface once.
+    window.setBackgroundDrawable(null)
     isRtl = isRtl()
     showJuzTab = settings.isShowJuzTab
     activeTabs = buildActiveTabs(isRtl, showJuzTab)
 
     val root = findViewById<ViewGroup>(R.id.root)
+    val coachmarkOverlay = findViewById<ComposeView>(R.id.home_coachmark_overlay)
+    homeCoachmarkOverlay = coachmarkOverlay
+    val tb = findViewById<Toolbar>(R.id.toolbar)
     ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
       val insets = windowInsets.getInsets(
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -165,6 +196,10 @@ class QuranActivity : AppCompatActivity(),
         leftMargin = insets.left
         rightMargin = insets.right
       }
+      homeTopInsetPx = insets.top
+      homeLeftInsetPx = insets.left
+      homeRightInsetPx = insets.right
+      positionHomeCoachmarkOverlay()
 
       // if we return WindowInsetsCompat.CONSUMED, the SnackBar won't
       // be properly positioned on Android 29 and below (will be under
@@ -172,17 +207,32 @@ class QuranActivity : AppCompatActivity(),
       windowInsets
     }
 
-    val tb = findViewById<Toolbar>(R.id.toolbar)
+    coachmarkOverlay?.apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+      visibility = View.GONE
+    }
     setSupportActionBar(tb)
     val ab = supportActionBar
     ab?.setTitle(R.string.app_name)
 
     val pager = findViewById<ViewPager>(R.id.index_pager)
-    pager.offscreenPageLimit = (activeTabs.size - 1).coerceAtLeast(1)
+    pager.offscreenPageLimit = 1
     val pagerAdapter = PagerAdapter(supportFragmentManager)
     pager.adapter = pagerAdapter
     val indicator = findViewById<SlidingTabLayout>(R.id.indicator)
     indicator.setViewPager(pager)
+    val targetOffscreenLimit = (activeTabs.size - 1).coerceAtLeast(1)
+    if (targetOffscreenLimit > 1) {
+      val warmupHandler = MessageQueue.IdleHandler {
+        offscreenWarmupIdleHandler = null
+        if (!isFinishing && !isDestroyed) {
+          pager.offscreenPageLimit = targetOffscreenLimit
+        }
+        false
+      }
+      offscreenWarmupIdleHandler = warmupHandler
+      Looper.myQueue().addIdleHandler(warmupHandler)
+    }
     val requestedTab = intent?.getIntExtra(EXTRA_INITIAL_TAB, -1) ?: -1
     val requestedIndex = activeTabs.indexOf(requestedTab)
     jumpToPageOnResume = if (requestedIndex >= 0) {
@@ -320,8 +370,169 @@ class QuranActivity : AppCompatActivity(),
                 }
               }
       )
+      updateHomeCoachmark()
     }
     isPaused = false
+  }
+
+  private fun ensureHomeCoachmarkContent() {
+    val overlay = homeCoachmarkOverlay ?: return
+    if (homeCoachmarkContentSet) return
+    homeCoachmarkContentSet = true
+    overlay.setContent {
+      val current = activeHomeCoachmark.value
+      QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
+        val message = when (current) {
+          HomeCoachmark.SEARCH -> stringResource(R.string.coachmark_search)
+          HomeCoachmark.KHATAM_PLAN -> stringResource(R.string.coachmark_khatam_plan)
+          null -> ""
+        }
+        QuietWhisperCoachmark(
+          visible = current != null,
+          message = message,
+          caret = if (current == HomeCoachmark.KHATAM_PLAN) {
+            WhisperCaretPosition.TOP_CENTER
+          } else {
+            WhisperCaretPosition.TOP_END
+          },
+          caretEndInset = searchWhisperCaretEndDp.value,
+          onDismiss = { dismissHomeCoachmark(advanceIfEligible = true) }
+        )
+      }
+    }
+  }
+
+  private fun updateHomeCoachmark() {
+    val pager = findViewById<ViewPager>(R.id.index_pager)
+    val onSurasTab = pager != null && activeTabs.getOrNull(pager.currentItem) == SURA_LIST
+    val next = when {
+      !settings.hasSeenSearchTip() -> HomeCoachmark.SEARCH
+      onSurasTab && settings.isShowKhatamPlan && !settings.hasSeenKhatamPlanTip() -> HomeCoachmark.KHATAM_PLAN
+      else -> null
+    }
+    activeHomeCoachmark.value = next
+    val overlay = homeCoachmarkOverlay
+    if (next == null) {
+      if (overlay != null && overlay.visibility != View.GONE) {
+        overlay.visibility = View.GONE
+      }
+      return
+    }
+    ensureHomeCoachmarkContent()
+    if (overlay != null && overlay.visibility != View.VISIBLE) {
+      overlay.visibility = View.VISIBLE
+    }
+    positionHomeCoachmarkOverlay()
+    if (next == HomeCoachmark.SEARCH) {
+      alignSearchWhisperToToolbarIcon()
+    }
+  }
+
+  private fun positionHomeCoachmarkOverlay() {
+    val current = activeHomeCoachmark.value ?: return
+    val overlay = homeCoachmarkOverlay ?: return
+    val density = resources.displayMetrics.density
+    val tb = findViewById<Toolbar>(R.id.toolbar)
+    if (current == HomeCoachmark.KHATAM_PLAN) {
+      val suraFragment = supportFragmentManager.fragments
+        .filterIsInstance<SuraListFragment>()
+        .firstOrNull()
+      val anchor = suraFragment?.khatamPlanAnchorView()
+      val applyAnchor = {
+        val anchorView = suraFragment?.khatamPlanAnchorView()
+        val topMarginPx = if (anchorView != null && anchorView.height > 0) {
+          val loc = IntArray(2)
+          anchorView.getLocationInWindow(loc)
+          loc[1] + anchorView.height + (4 * density).toInt()
+        } else {
+          val tbHeight = tb?.height?.takeIf { it > 0 } ?: (56 * density).toInt()
+          homeTopInsetPx + tbHeight + (170 * density).toInt()
+        }
+        overlay.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+          topMargin = topMarginPx
+          leftMargin = homeLeftInsetPx
+          rightMargin = homeRightInsetPx
+        }
+      }
+      if (anchor != null && anchor.height > 0) {
+        applyAnchor()
+      } else {
+        overlay.post { applyAnchor() }
+      }
+    } else {
+      val actionBarHeight = tb?.height?.takeIf { it > 0 } ?: (56 * density).toInt()
+      overlay.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+        topMargin = homeTopInsetPx + actionBarHeight + (4 * density).toInt()
+        leftMargin = homeLeftInsetPx
+        rightMargin = homeRightInsetPx
+      }
+    }
+  }
+
+  private fun alignSearchWhisperToToolbarIcon() {
+    val tb = findViewById<Toolbar>(R.id.toolbar) ?: return
+    val compute = {
+      val searchItemView = tb.findViewById<View>(R.id.search)
+      if (searchItemView != null && searchItemView.width > 0) {
+        val loc = IntArray(2)
+        searchItemView.getLocationInWindow(loc)
+        val density = resources.displayMetrics.density
+        val screenWidth = resources.displayMetrics.widthPixels
+        val centerX = loc[0] + searchItemView.width / 2
+        // QuietWhisperCoachmark has 16dp outer end padding + 6dp half-triangle width = 22dp
+        val endInsetPx = (screenWidth - centerX - (22f * density))
+          .coerceIn(8f * density, (screenWidth - 44f * density).coerceAtLeast(8f * density))
+        searchWhisperCaretEndDp.value = (endInsetPx / density).dp
+      }
+    }
+    tb.post {
+      val searchItemView = tb.findViewById<View>(R.id.search)
+      if (searchItemView != null && searchItemView.width > 0) {
+        compute()
+      } else {
+        tb.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+          override fun onLayoutChange(
+            v: View, l: Int, t: Int, r: Int, b: Int,
+            ol: Int, ot: Int, or: Int, ob: Int
+          ) {
+            if (tb.findViewById<View>(R.id.search)?.width ?: 0 > 0) {
+              v.removeOnLayoutChangeListener(this)
+              compute()
+            }
+          }
+        })
+      }
+    }
+  }
+
+  private fun dismissHomeCoachmark(advanceIfEligible: Boolean = false) {
+    val current = activeHomeCoachmark.value ?: return
+    activeHomeCoachmark.value = null
+    when (current) {
+      HomeCoachmark.SEARCH -> settings.setSearchTipSeen(true)
+      HomeCoachmark.KHATAM_PLAN -> settings.setKhatamPlanTipSeen(true)
+    }
+    if (advanceIfEligible && current == HomeCoachmark.SEARCH) {
+      updateHomeCoachmark()
+    } else {
+      homeCoachmarkOverlay?.visibility = View.GONE
+    }
+  }
+
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN && activeHomeCoachmark.value != null) {
+      val overlay = homeCoachmarkOverlay
+      if (overlay != null) {
+        val rect = Rect()
+        overlay.getGlobalVisibleRect(rect)
+        if (!rect.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
+          dismissHomeCoachmark(advanceIfEligible = false)
+        }
+      } else {
+        dismissHomeCoachmark(advanceIfEligible = false)
+      }
+    }
+    return super.dispatchTouchEvent(ev)
   }
 
   override fun onPause() {
@@ -331,6 +542,10 @@ class QuranActivity : AppCompatActivity(),
   }
 
   override fun onDestroy() {
+    offscreenWarmupIdleHandler?.let {
+      Looper.myQueue().removeIdleHandler(it)
+      offscreenWarmupIdleHandler = null
+    }
     migrationDialog?.dismiss()
     // only set to handle Android Q memory leaks
     backStackListener?.let {
@@ -386,6 +601,9 @@ class QuranActivity : AppCompatActivity(),
       .sortedBy { it.order }
       .forEach { menu.add(Menu.NONE, it.id, Menu.NONE, it.titleResId) }
 
+    if (activeHomeCoachmark.value == HomeCoachmark.SEARCH) {
+      alignSearchWhisperToToolbarIcon()
+    }
     return true
   }
 
@@ -409,6 +627,7 @@ class QuranActivity : AppCompatActivity(),
         )
       }
       R.id.search -> {
+        dismissHomeCoachmark(advanceIfEligible = false)
         startActivity(Intent(this, AyahSearchActivity::class.java))
       }
       R.id.hifz_tracker -> {
@@ -604,7 +823,7 @@ class QuranActivity : AppCompatActivity(),
   }
 
   private inner class PagerAdapter(fm: FragmentManager) :
-      FragmentPagerAdapter(fm) {
+      FragmentPagerAdapter(fm, BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT) {
 
     override fun getCount() = activeTabs.size
 

@@ -1696,26 +1696,28 @@ public class HighlightingImageView extends AppCompatImageView {
     bitmap.getPixels(pixels, 0, w, 0, 0, w, h);
 
     final int window = radius * 2 + 1;
+    final int lastX = w - 1;
+    final int lastY = h - 1;
     for (int pass = 0; pass < passes; pass++) {
-      // Horizontal pass: pixels -> scratch
+      // Horizontal sliding-window pass: pixels -> scratch (O(1) per pixel)
       for (int y = 0; y < h; y++) {
         final int rowOffset = y * w;
-        for (int x = 0; x < w; x++) {
-          int sumA = 0;
-          int sumPR = 0;
-          int sumPG = 0;
-          int sumPB = 0;
-          for (int k = -radius; k <= radius; k++) {
-            final int sx = Math.max(0, Math.min(w - 1, x + k));
-            final int p = pixels[rowOffset + sx];
-            final int a = (p >>> 24) & 0xFF;
-            sumA += a;
-            if (a > 0) {
-              sumPR += ((p >>> 16) & 0xFF) * a;
-              sumPG += ((p >>> 8) & 0xFF) * a;
-              sumPB += (p & 0xFF) * a;
-            }
+        int sumA = 0;
+        int sumPR = 0;
+        int sumPG = 0;
+        int sumPB = 0;
+        for (int k = -radius; k <= radius; k++) {
+          final int sx = k < 0 ? 0 : (k > lastX ? lastX : k);
+          final int p = pixels[rowOffset + sx];
+          final int a = (p >>> 24) & 0xFF;
+          sumA += a;
+          if (a > 0) {
+            sumPR += ((p >>> 16) & 0xFF) * a;
+            sumPG += ((p >>> 8) & 0xFF) * a;
+            sumPB += (p & 0xFF) * a;
           }
+        }
+        for (int x = 0; x < w; x++) {
           final int outA = sumA / window;
           if (outA == 0) {
             scratch[rowOffset + x] = 0;
@@ -1725,27 +1727,45 @@ public class HighlightingImageView extends AppCompatImageView {
             final int outB = Math.min(255, sumPB / sumA);
             scratch[rowOffset + x] = (outA << 24) | (outR << 16) | (outG << 8) | outB;
           }
+          final int removeIdx = Math.max(0, x - radius);
+          final int addIdx = Math.min(lastX, x + radius + 1);
+          final int pRemove = pixels[rowOffset + removeIdx];
+          final int aRemove = (pRemove >>> 24) & 0xFF;
+          sumA -= aRemove;
+          if (aRemove > 0) {
+            sumPR -= ((pRemove >>> 16) & 0xFF) * aRemove;
+            sumPG -= ((pRemove >>> 8) & 0xFF) * aRemove;
+            sumPB -= (pRemove & 0xFF) * aRemove;
+          }
+          final int pAdd = pixels[rowOffset + addIdx];
+          final int aAdd = (pAdd >>> 24) & 0xFF;
+          sumA += aAdd;
+          if (aAdd > 0) {
+            sumPR += ((pAdd >>> 16) & 0xFF) * aAdd;
+            sumPG += ((pAdd >>> 8) & 0xFF) * aAdd;
+            sumPB += (pAdd & 0xFF) * aAdd;
+          }
         }
       }
 
-      // Vertical pass: scratch -> pixels
+      // Vertical sliding-window pass: scratch -> pixels (O(1) per pixel)
       for (int x = 0; x < w; x++) {
-        for (int y = 0; y < h; y++) {
-          int sumA = 0;
-          int sumPR = 0;
-          int sumPG = 0;
-          int sumPB = 0;
-          for (int k = -radius; k <= radius; k++) {
-            final int sy = Math.max(0, Math.min(h - 1, y + k));
-            final int p = scratch[sy * w + x];
-            final int a = (p >>> 24) & 0xFF;
-            sumA += a;
-            if (a > 0) {
-              sumPR += ((p >>> 16) & 0xFF) * a;
-              sumPG += ((p >>> 8) & 0xFF) * a;
-              sumPB += (p & 0xFF) * a;
-            }
+        int sumA = 0;
+        int sumPR = 0;
+        int sumPG = 0;
+        int sumPB = 0;
+        for (int k = -radius; k <= radius; k++) {
+          final int sy = k < 0 ? 0 : (k > lastY ? lastY : k);
+          final int p = scratch[sy * w + x];
+          final int a = (p >>> 24) & 0xFF;
+          sumA += a;
+          if (a > 0) {
+            sumPR += ((p >>> 16) & 0xFF) * a;
+            sumPG += ((p >>> 8) & 0xFF) * a;
+            sumPB += (p & 0xFF) * a;
           }
+        }
+        for (int y = 0; y < h; y++) {
           final int outA = sumA / window;
           if (outA == 0) {
             pixels[y * w + x] = 0;
@@ -1754,6 +1774,24 @@ public class HighlightingImageView extends AppCompatImageView {
             final int outG = Math.min(255, sumPG / sumA);
             final int outB = Math.min(255, sumPB / sumA);
             pixels[y * w + x] = (outA << 24) | (outR << 16) | (outG << 8) | outB;
+          }
+          final int removeY = Math.max(0, y - radius);
+          final int addY = Math.min(lastY, y + radius + 1);
+          final int pRemove = scratch[removeY * w + x];
+          final int aRemove = (pRemove >>> 24) & 0xFF;
+          sumA -= aRemove;
+          if (aRemove > 0) {
+            sumPR -= ((pRemove >>> 16) & 0xFF) * aRemove;
+            sumPG -= ((pRemove >>> 8) & 0xFF) * aRemove;
+            sumPB -= (pRemove & 0xFF) * aRemove;
+          }
+          final int pAdd = scratch[addY * w + x];
+          final int aAdd = (pAdd >>> 24) & 0xFF;
+          sumA += aAdd;
+          if (aAdd > 0) {
+            sumPR += ((pAdd >>> 16) & 0xFF) * aAdd;
+            sumPG += ((pAdd >>> 8) & 0xFF) * aAdd;
+            sumPB += (pAdd & 0xFF) * aAdd;
           }
         }
       }

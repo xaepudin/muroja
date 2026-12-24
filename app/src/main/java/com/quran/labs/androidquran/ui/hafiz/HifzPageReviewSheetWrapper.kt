@@ -373,19 +373,20 @@ class HifzPageReviewSheetWrapper(
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(5.dp))
+                val showDeadlines = quranSettings.isHifzDeadlinesEnabled
                 val badgeBg = when {
-                  activeEntry.isDue() -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                  showDeadlines && activeEntry.isDue() -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
                   activeEntry.isMemorized -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                   else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
                 }
                 val badgeText = when {
-                  activeEntry.isDue() -> MaterialTheme.colorScheme.error
+                  showDeadlines && activeEntry.isDue() -> MaterialTheme.colorScheme.error
                   activeEntry.isMemorized -> MaterialTheme.colorScheme.primary
                   else -> MaterialTheme.colorScheme.onSecondaryContainer
                 }
                 Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
                   Text(
-                    text = formatHifzEntryStatus(activity, activeEntry),
+                    text = formatHifzEntryStatus(activity, activeEntry, showDeadlines = showDeadlines),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
                     color = badgeText,
@@ -412,6 +413,7 @@ class HifzPageReviewSheetWrapper(
             val needsWorkDot = if (useDark) Color(0xFFEF9A9A) else Color(0xFFB91C1C)
             val activeStrength = if (activeEntry.isMemorized) activeEntry.strength else null
 
+            val showDeadlines = quranSettings.isHifzDeadlinesEnabled
             val solidDays = remember(activeEntry) { activeEntry.previewNextIntervalDays(3) }
             val hesitatedDays = remember(activeEntry) { activeEntry.previewNextIntervalDays(2) }
             val needsWorkDays = remember(activeEntry) { activeEntry.previewNextIntervalDays(1) }
@@ -419,7 +421,11 @@ class HifzPageReviewSheetWrapper(
             HifzReviewOptionCard(
               dotColor = solidDot,
               title = stringResource(R.string.hifz_review_solid_title),
-              subtitle = formatNextIntervalCaption(activity, solidDays),
+              subtitle = if (showDeadlines) {
+                formatNextIntervalCaption(activity, solidDays)
+              } else {
+                stringResource(R.string.hifz_review_solid_short_desc)
+              },
               highlighted = activeStrength == 3,
               onClick = {
                 activity.lifecycleScope.launch {
@@ -438,7 +444,11 @@ class HifzPageReviewSheetWrapper(
             HifzReviewOptionCard(
               dotColor = hesitatedDot,
               title = stringResource(R.string.hifz_review_hesitated_title),
-              subtitle = formatNextIntervalCaption(activity, hesitatedDays),
+              subtitle = if (showDeadlines) {
+                formatNextIntervalCaption(activity, hesitatedDays)
+              } else {
+                stringResource(R.string.hifz_review_hesitated_short_desc)
+              },
               highlighted = activeStrength == 2,
               onClick = {
                 activity.lifecycleScope.launch {
@@ -457,7 +467,11 @@ class HifzPageReviewSheetWrapper(
             HifzReviewOptionCard(
               dotColor = needsWorkDot,
               title = stringResource(R.string.hifz_review_needs_work_title),
-              subtitle = formatNextIntervalCaption(activity, needsWorkDays),
+              subtitle = if (showDeadlines) {
+                formatNextIntervalCaption(activity, needsWorkDays)
+              } else {
+                stringResource(R.string.hifz_review_needs_work_short_desc)
+              },
               highlighted = activeStrength == 1,
               onClick = {
                 activity.lifecycleScope.launch {

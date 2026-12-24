@@ -1,17 +1,14 @@
 package com.quran.labs.androidquran.ui.collection
 
-import android.view.LayoutInflater
-import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
 import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.ayahsearch.LafziSearchRepository
 import com.quran.labs.androidquran.data.QuranDisplayData
+import com.quran.labs.androidquran.ui.common.MurojaDialogStyler
 import com.quran.mobile.collection.AyahCollectionDao
 import com.quran.mobile.collection.model.AyahCollection
 import com.quran.mobile.collection.model.AyahCollectionEntry
@@ -102,7 +99,7 @@ object CollectionDialogs {
     collection: AyahCollection,
     onDeleted: () -> Unit = {}
   ) {
-    AlertDialog.Builder(activity)
+    val dialog = AlertDialog.Builder(activity)
       .setTitle(R.string.collection_delete)
       .setMessage(activity.getString(R.string.collection_delete_message, collection.name))
       .setPositiveButton(R.string.delete) { _, _ ->
@@ -113,6 +110,7 @@ object CollectionDialogs {
       }
       .setNegativeButton(android.R.string.cancel, null)
       .show()
+    MurojaDialogStyler.styleDestructivePositiveButton(dialog)
   }
 
   fun showRenameEntry(
@@ -121,15 +119,15 @@ object CollectionDialogs {
     entry: AyahCollectionEntry,
     onRenamed: () -> Unit = {}
   ) {
-    showNameAndNoteDialog(
+    CollectionComposeSheets.showRenameEntrySheet(
       activity = activity,
-      titleRes = R.string.collection_entry_edit,
-      nameHintRes = R.string.collection_entry_name,
-      noteHintRes = R.string.collection_entry_note_hint,
+      title = activity.getString(R.string.collection_entry_edit),
+      nameHint = activity.getString(R.string.collection_entry_name),
+      noteHint = activity.getString(R.string.collection_entry_note_hint),
       initialName = entry.name,
       initialNote = entry.note,
-      positiveRes = R.string.collection_save,
-      requiredRes = R.string.collection_entry_name_required
+      positiveLabel = activity.getString(R.string.collection_save),
+      requiredError = activity.getString(R.string.collection_entry_name_required)
     ) { name, note ->
       activity.lifecycleScope.launch {
         dao.updateEntryDetails(entry.id, name, note, entry.targetCount)
@@ -144,7 +142,7 @@ object CollectionDialogs {
     entry: AyahCollectionEntry,
     onDeleted: () -> Unit = {}
   ) {
-    AlertDialog.Builder(activity)
+    val dialog = AlertDialog.Builder(activity)
       .setTitle(R.string.collection_entry_delete)
       .setMessage(activity.getString(R.string.collection_entry_delete_message, entry.name))
       .setPositiveButton(R.string.delete) { _, _ ->
@@ -155,6 +153,7 @@ object CollectionDialogs {
       }
       .setNegativeButton(android.R.string.cancel, null)
       .show()
+    MurojaDialogStyler.styleDestructivePositiveButton(dialog)
   }
 
   /**
@@ -240,50 +239,5 @@ object CollectionDialogs {
     }
     total += endAyah.coerceAtLeast(0)
     return total
-  }
-
-  private fun showNameAndNoteDialog(
-    activity: FragmentActivity,
-    @StringRes titleRes: Int,
-    @StringRes nameHintRes: Int,
-    @StringRes noteHintRes: Int,
-    initialName: String,
-    initialNote: String,
-    @StringRes positiveRes: Int,
-    @StringRes requiredRes: Int,
-    onPositive: (name: String, note: String) -> Unit
-  ) {
-    val view = LayoutInflater.from(activity).inflate(R.layout.dialog_collection_edit, null)
-    val inputLayout = view.findViewById<TextInputLayout>(R.id.text_input_layout)
-    val input = view.findViewById<TextInputEditText>(R.id.text_input)
-    val noteLayout = view.findViewById<TextInputLayout>(R.id.note_input_layout)
-    val noteInput = view.findViewById<TextInputEditText>(R.id.note_input)
-
-    inputLayout.hint = activity.getString(nameHintRes)
-    input.setText(initialName)
-    input.setSelection(initialName.length)
-    noteLayout.hint = activity.getString(noteHintRes)
-    noteInput.setText(initialNote)
-    noteInput.setSelection(initialNote.length)
-
-    val dialog = AlertDialog.Builder(activity)
-      .setTitle(titleRes)
-      .setView(view)
-      .setPositiveButton(positiveRes, null)
-      .setNegativeButton(android.R.string.cancel, null)
-      .create()
-    dialog.setOnShowListener {
-      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-        val text = input.text?.toString()?.trim().orEmpty()
-        if (text.isEmpty()) {
-          inputLayout.error = activity.getString(requiredRes)
-          return@setOnClickListener
-        }
-        val note = noteInput.text?.toString()?.trim().orEmpty()
-        dialog.dismiss()
-        onPositive(text, note)
-      }
-    }
-    dialog.show()
   }
 }

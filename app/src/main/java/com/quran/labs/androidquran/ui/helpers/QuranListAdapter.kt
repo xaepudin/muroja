@@ -8,6 +8,7 @@ import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -40,12 +41,21 @@ class QuranListAdapter(
   private val inflater = LayoutInflater.from(context)
   private val checkedState = SparseBooleanArray()
   private val locale = QuranUtils.getCurrentLocale()
+  private val displayDensity = context.resources.displayMetrics.density
   private val meQuranTypeface by lazy { TypefaceManager.getMeQuranTypeface(context) }
+  private val uthmaniTypeface by lazy { TypefaceManager.getUthmaniTypeface(context) }
   private val defaultTitleTypeface: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+  private val accentNavyGoldColor = ContextCompat.getColor(context, R.color.accent_navy_gold)
+  private val suraDetailsColor = ContextCompat.getColor(context, R.color.sura_details_color)
+  private val juzDrawableCache = HashMap<String, JuzView>()
+  private var cachedMinHeightPx = 0
+  private var cachedVerticalPaddingPx = 0
+  private var cachedBadgeSizePx = 0
   var rowDensity: ListRowDensity = ListRowDensity.fromKey(QuranSettings.getInstance(context).listRowDensity)
     set(value) {
       if (field != value) {
         field = value
+        updateDensityMetrics(value)
         notifyDataSetChanged()
       }
     }
@@ -56,6 +66,16 @@ class QuranListAdapter(
   private var showDate = false
 
   private var touchListener: QuranTouchListener? = null
+
+  init {
+    updateDensityMetrics(rowDensity)
+  }
+
+  private fun updateDensityMetrics(density: ListRowDensity) {
+    cachedMinHeightPx = (density.rowMinHeightDp * displayDensity).toInt()
+    cachedVerticalPaddingPx = (density.xmlVerticalPaddingDp * displayDensity).toInt()
+    cachedBadgeSizePx = (density.badgeSizeDp * displayDensity).toInt()
+  }
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
     return when (viewType) {
@@ -214,71 +234,85 @@ class QuranListAdapter(
     bindHeader(holder, position)
 
     with(holder) {
-      val minH = dp(density.rowMinHeightDp)
-      if (itemView.minimumHeight != minH) {
-        itemView.minimumHeight = minH
-      }
-      val vPad = dp(density.xmlVerticalPaddingDp)
-      (title.parent as? ViewGroup)?.let { textCol ->
-        val lp = textCol.layoutParams as? ViewGroup.MarginLayoutParams
-        if (lp != null && (lp.topMargin != vPad || lp.bottomMargin != vPad)) {
-          lp.topMargin = vPad
-          lp.bottomMargin = vPad
-          textCol.layoutParams = lp
+      if (boundDensity != density) {
+        boundDensity = density
+        if (itemView.minimumHeight != cachedMinHeightPx) {
+          itemView.minimumHeight = cachedMinHeightPx
         }
-      }
-      val badgePx = dp(density.badgeSizeDp)
-      if (number.layoutParams.width != badgePx || number.layoutParams.height != badgePx) {
-        number.layoutParams = number.layoutParams.apply {
-          width = badgePx
-          height = badgePx
+        (title.parent as? ViewGroup)?.let { textCol ->
+          val lp = textCol.layoutParams as? ViewGroup.MarginLayoutParams
+          if (lp != null && (lp.topMargin != cachedVerticalPaddingPx || lp.bottomMargin != cachedVerticalPaddingPx)) {
+            lp.topMargin = cachedVerticalPaddingPx
+            lp.bottomMargin = cachedVerticalPaddingPx
+            textCol.layoutParams = lp
+          }
         }
-      }
-      if (image.layoutParams.width != badgePx || image.layoutParams.height != badgePx) {
-        image.layoutParams = image.layoutParams.apply {
-          width = badgePx
-          height = badgePx
+        if (number.layoutParams.width != cachedBadgeSizePx || number.layoutParams.height != cachedBadgeSizePx) {
+          number.layoutParams = number.layoutParams.apply {
+            width = cachedBadgeSizePx
+            height = cachedBadgeSizePx
+          }
         }
+        if (image.layoutParams.width != cachedBadgeSizePx || image.layoutParams.height != cachedBadgeSizePx) {
+          image.layoutParams = image.layoutParams.apply {
+            width = cachedBadgeSizePx
+            height = cachedBadgeSizePx
+          }
+        }
+        number.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.badgeTextSp)
+        metadata.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.subtitleSp)
+        pageNumber.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.subtitleSp)
       }
-      number.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.badgeTextSp)
-      metadata.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.subtitleSp)
-      pageNumber.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.subtitleSp)
 
       number.text = QuranUtils.getLocalizedNumber(item.sura)
       metadata.visibility = View.VISIBLE
       metadata.text = item.metadata
-      tags.visibility = View.GONE
+      hideTags()
       image.contentDescription = item.imageContentDescription
 
 
       when {
         item.juzType != null -> {
-          title.typeface = if (item.isUthmaniText) meQuranTypeface else defaultTitleTypeface
-          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.juzArabicSp)
-          title.includeFontPadding = true
-          image.setImageDrawable(
+          val desiredTypeface = if (item.isUthmaniText) meQuranTypeface else defaultTitleTypeface
+          if (title.typeface !== desiredTypeface) {
+            title.typeface = desiredTypeface
+          }
+          if (boundTitleTextSizeSp != density.juzArabicSp) {
+            boundTitleTextSizeSp = density.juzArabicSp
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.juzArabicSp)
+          }
+          if (!title.includeFontPadding) {
+            title.includeFontPadding = true
+          }
+          val cacheKey = "${item.juzType}:${item.juzOverlayText.orEmpty()}"
+          val juzDrawable = juzDrawableCache.getOrPut(cacheKey) {
             JuzView(context, item.juzType, item.juzOverlayText)
-          )
+          }
+          image.setImageDrawable(juzDrawable)
           image.visibility = View.VISIBLE
           number.visibility = View.GONE
         }
         item.imageResource == null -> {
-          title.typeface = if (item.isUthmaniText) {
-            TypefaceManager.getUthmaniTypeface(context)
-          } else {
-            defaultTitleTypeface
+          val desiredTypeface = if (item.isUthmaniText) uthmaniTypeface else defaultTitleTypeface
+          if (title.typeface !== desiredTypeface) {
+            title.typeface = desiredTypeface
           }
-          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.titleSp)
+          if (boundTitleTextSizeSp != density.titleSp) {
+            boundTitleTextSizeSp = density.titleSp
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.titleSp)
+          }
           number.visibility = View.VISIBLE
           image.visibility = View.GONE
         }
         else -> {
-          title.typeface = if (item.isUthmaniText) {
-            TypefaceManager.getUthmaniTypeface(context)
-          } else {
-            defaultTitleTypeface
+          val desiredTypeface = if (item.isUthmaniText) uthmaniTypeface else defaultTitleTypeface
+          if (title.typeface !== desiredTypeface) {
+            title.typeface = desiredTypeface
           }
-          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.titleSp)
+          if (boundTitleTextSizeSp != density.titleSp) {
+            boundTitleTextSizeSp = density.titleSp
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, density.titleSp)
+          }
           image.setImageResource(item.imageResource)
           if (item.imageFilterColorResource == null) {
             image.colorFilter = null
@@ -312,10 +346,11 @@ class QuranListAdapter(
           }
 
           if (tagList.isEmpty()) {
-            tags.visibility = View.GONE
+            hideTags()
           } else {
-            tags.setTags(tagList)
-            tags.visibility = View.VISIBLE
+            val tagsView = requireTagsView()
+            tagsView.setTags(tagList)
+            tagsView.visibility = View.VISIBLE
           }
         }
       }
@@ -350,18 +385,24 @@ class QuranListAdapter(
     val trailingNumber = item.itemCount ?: item.page
     val isClickableJuzHeader = item.isHeader && item.page > 0 && item.itemCount == null
     if (holder.headerChevron != null) {
+      if (holder.boundClickableJuzHeader != isClickableJuzHeader) {
+        holder.boundClickableJuzHeader = isClickableJuzHeader
+        if (isClickableJuzHeader) {
+          holder.view.setBackgroundResource(R.drawable.juz_header_background)
+          holder.title.setTextColor(accentNavyGoldColor)
+          holder.title.isAllCaps = false
+          holder.headerChevron.visibility = View.VISIBLE
+        } else {
+          holder.view.background = null
+          holder.title.setTextColor(suraDetailsColor)
+          holder.title.isAllCaps = true
+          holder.headerChevron.visibility = View.GONE
+        }
+      }
       if (isClickableJuzHeader) {
-        holder.view.setBackgroundResource(R.drawable.juz_header_background)
-        holder.title.setTextColor(ContextCompat.getColor(context, R.color.accent_navy_gold))
-        holder.title.isAllCaps = false
-        holder.headerChevron.visibility = View.VISIBLE
         holder.pageNumber.visibility = View.VISIBLE
         holder.pageNumber.text = QuranUtils.getLocalizedNumber(item.page)
       } else {
-        holder.view.background = null
-        holder.title.setTextColor(ContextCompat.getColor(context, R.color.sura_details_color))
-        holder.title.isAllCaps = true
-        holder.headerChevron.visibility = View.GONE
         if (trailingNumber == 0) {
           holder.pageNumber.visibility = View.GONE
         } else {
@@ -487,8 +528,8 @@ class QuranListAdapter(
     ViewCompat.setScreenReaderFocusable(holder.itemView, isNotes)
     holder.setChecked(isItemChecked(pos))
     val clickableHeader = item.isCollapsible || item.tagId != null || isNotes
-    holder.setEnabled(clickableHeader && isEnabled(pos))
-    if (isNotes) holder.itemView.isLongClickable = false
+    val rowEnabled = clickableHeader && isEnabled(pos)
+    holder.setEnabled(rowEnabled, allowLongClick = isEditable && rowEnabled && !isNotes)
   }
 
   private fun bindHighlightColor(holder: HighlightColorHolder, pos: Int) {
@@ -537,19 +578,31 @@ class QuranListAdapter(
     val title: TextView = itemView.findViewById(R.id.title)
     val pageNumber: TextView = itemView.findViewById(R.id.pageNumber)
     val headerChevron: ImageView? = itemView.findViewById(R.id.header_chevron)
+    var boundClickableJuzHeader: Boolean? = null
+    private var boundEnabled: Boolean? = null
+    private var boundLongClickable: Boolean? = null
 
-    fun setEnabled(enabled: Boolean) {
-      view.isEnabled = true
-      itemView.setOnClickListener(
-        if (enabled) this@QuranListAdapter else null
-      )
-      itemView.setOnLongClickListener(
-        if (isEditable && enabled) this@QuranListAdapter else null
-      )
+    fun setEnabled(enabled: Boolean, allowLongClick: Boolean = isEditable && enabled) {
+      if (boundEnabled != enabled) {
+        boundEnabled = enabled
+        view.isEnabled = true
+        itemView.setOnClickListener(
+          if (enabled) this@QuranListAdapter else null
+        )
+      }
+      if (boundLongClickable != allowLongClick) {
+        boundLongClickable = allowLongClick
+        itemView.setOnLongClickListener(
+          if (allowLongClick) this@QuranListAdapter else null
+        )
+        itemView.isLongClickable = allowLongClick
+      }
     }
 
     fun setChecked(checked: Boolean) {
-      view.isActivated = checked
+      if (view.isActivated != checked) {
+        view.isActivated = checked
+      }
     }
   }
 
@@ -558,8 +611,23 @@ class QuranListAdapter(
     val metadata: TextView = itemView.findViewById(R.id.metadata)
     val number: TextView = itemView.findViewById(R.id.suraNumber)
     val image: ImageView = itemView.findViewById(R.id.rowIcon)
-    val tags: TagsViewGroup = itemView.findViewById(R.id.tags)
+    private val tagsStub: ViewStub? = itemView.findViewById(R.id.tags_stub)
+    private var tagsView: TagsViewGroup? = itemView.findViewById(R.id.tags)
     val date: TextView? = itemView.findViewById(R.id.show_date)
+    var boundDensity: ListRowDensity? = null
+    var boundTitleTextSizeSp: Float = -1f
+
+    fun hideTags() {
+      tagsView?.visibility = View.GONE
+    }
+
+    fun requireTagsView(): TagsViewGroup {
+      tagsView?.let { return it }
+      val inflated = (tagsStub?.inflate() as? TagsViewGroup)
+        ?: itemView.findViewById(R.id.tags)
+      tagsView = inflated
+      return inflated
+    }
   }
 
   private inner class CollectionHeaderHolder(itemView: View) : HeaderHolder(itemView) {
