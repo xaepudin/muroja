@@ -9,7 +9,7 @@
       android:title="@string/prefs_category_display_settings"
       app:iconSpaceReserved="false">
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:disableDependentsState="false"
         android:key="@string/use_arabic_names"
@@ -34,7 +34,7 @@
         app:allowDividerAbove="false"
         app:iconSpaceReserved="false" />
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:disableDependentsState="false"
         android:key="@string/prefs_lock_orientation"
@@ -44,7 +44,7 @@
         android:title="@string/prefs_lock_orientation_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:dependency="@string/prefs_lock_orientation"
         android:key="@string/prefs_landscape_orientation"
         android:persistent="true"
@@ -53,14 +53,14 @@
         android:title="@string/prefs_landscape_orientation_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:key="@string/prefs_sura_translated_name"
         android:persistent="true"
         android:summary="@string/prefs_sura_translated_name_summary"
         android:title="@string/prefs_sura_translated_name_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="@string/prefs_show_juz_tab"
         android:persistent="true"
@@ -68,7 +68,7 @@
         android:title="@string/prefs_show_juz_tab_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="@string/prefs_show_khatam_plan"
         android:persistent="true"
@@ -98,7 +98,7 @@
         android:title="@string/prefs_page_type_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="@string/prefs_overlay_page_info"
         android:persistent="true"
@@ -106,7 +106,7 @@
         android:title="@string/prefs_overlay_page_info_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="@string/prefs_display_marker_popup"
         android:persistent="true"
@@ -114,7 +114,7 @@
         android:title="@string/prefs_display_marker_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="@string/prefs_highlight_bookmarks"
         android:persistent="true"
@@ -122,7 +122,7 @@
         android:title="@string/prefs_highlight_bookmarks_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="@string/prefs_volume_key_navigation"
         android:persistent="true"
@@ -130,8 +130,8 @@
         android:title="@string/prefs_volume_key_navigation_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
-        android:defaultValue="false"
+    <SwitchPreferenceCompat
+        android:defaultValue="true"
         android:key="@string/prefs_keep_navigation_bar"
         android:persistent="true"
         android:summary="@string/prefs_keep_navigation_bar_summary"
@@ -144,7 +144,7 @@
       android:title="@string/prefs_category_dual_screen"
       app:iconSpaceReserved="false">
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="@bool/use_tablet_interface_by_default"
         android:disableDependentsState="false"
         android:key="@string/prefs_dual_page_enabled"
@@ -154,7 +154,7 @@
         android:title="@string/prefs_dual_page_mode_title"
         app:iconSpaceReserved="false" />
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:dependency="@string/prefs_dual_page_enabled"
         android:key="@string/prefs_split_page_and_translation"
@@ -175,7 +175,7 @@
         android:title="@string/prefs_translations"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="@string/prefs_ayah_before_translation"
         android:persistent="true"
@@ -183,7 +183,7 @@
         android:title="@string/prefs_ayah_before_translation_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="@string/prefs_ayah_search_show_translation"
         android:persistent="true"
@@ -191,7 +191,7 @@
         android:title="@string/prefs_ayah_search_show_translation_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="@string/prefs_ayah_search_show_similarity"
         android:persistent="true"
@@ -199,7 +199,7 @@
         android:title="@string/prefs_ayah_search_show_similarity_title"
         app:iconSpaceReserved="false"/>
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="@string/prefs_use_dyslexic_font"
         android:persistent="true"
@@ -227,7 +227,7 @@
       android:title="@string/prefs_category_download"
       app:iconSpaceReserved="false">
 
-    <CheckBoxPreference
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="@string/prefs_prefer_streaming"
         android:persistent="true"
@@ -256,6 +256,18 @@
       android:key="@string/prefs_advanced_path"
       android:title="@string/prefs_category_advanced"
       app:iconSpaceReserved="false">
+
+    <Preference
+        android:key="murojaAppGuideKey"
+        android:summary="@string/prefs_app_guide_summary"
+        android:title="@string/prefs_app_guide_title"
+        app:iconSpaceReserved="false"/>
+
+    <Preference
+        android:key="murojaResetTipsKey"
+        android:summary="@string/prefs_reset_tips_summary"
+        android:title="@string/prefs_reset_tips_title"
+        app:iconSpaceReserved="false"/>
 
     <Preference
         android:key="key_prefs_advanced"

@@ -1,36 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/playback_speed_area"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
     android:orientation="horizontal"
-    android:id="@+id/playback_speed_area"
-    >
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
+
   <TextView
-      android:layout_width="wrap_content"
+      android:layout_width="0dp"
       android:layout_height="wrap_content"
-      android:layout_gravity="center_vertical"
+      android:layout_weight="1"
+      android:fontFamily="sans-serif-medium"
       android:text="@string/playback_speed"
-      android:textAppearance="@style/PanelLabel"
-      />
+      android:textColor="@color/text_primary"
+      android:textSize="14sp" />
+
   <com.shawnlin.numberpicker.NumberPicker
       android:id="@+id/playback_speed_picker"
-      android:layout_width="120dp"
+      android:layout_width="128dp"
       android:layout_height="wrap_content"
-      android:layout_gravity="center_vertical"
-      app:np_orientation="horizontal"
-      app:np_width="135dp"
-      app:np_height="40dp"
-      app:np_max="25"
-      app:np_value="7"
-      app:np_min="1"
-      app:np_textSize="21sp"
-      app:np_textColor="@color/inactive"
-      app:np_selectedTextSize="24sp"
-      app:np_selectedTextColor="@color/panel_label"
-      app:np_dividerColor="@color/panel_label"
+      app:np_dividerColor="@color/accent_navy_gold"
       app:np_dividerType="underline"
       app:np_fadingEdgeEnabled="true"
-      app:np_wrapSelectorWheel="true"
-      />
+      app:np_height="40dp"
+      app:np_max="25"
+      app:np_min="1"
+      app:np_orientation="horizontal"
+      app:np_selectedTextColor="@color/accent_navy_gold"
+      app:np_selectedTextSize="20sp"
+      app:np_textColor="@color/sura_details_color"
+      app:np_textSize="17sp"
+      app:np_value="7"
+      app:np_width="128dp"
+      app:np_wrapSelectorWheel="true" />
 </LinearLayout>

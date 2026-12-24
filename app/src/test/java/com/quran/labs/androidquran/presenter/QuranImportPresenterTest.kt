@@ -163,6 +163,30 @@ class QuranImportPresenterTest {
     observer.assertValueCount(0)
   }
 
+  @Test
+  fun testDefaultExportFileNames() {
+    val jsonName = importExportModel.defaultExportFileName(isCsv = false)
+    val csvName = importExportModel.defaultExportFileName(isCsv = true)
+    assertThat(jsonName).startsWith("muroja_backup_")
+    assertThat(jsonName).endsWith(".json")
+    assertThat(csvName).startsWith("muroja_backup_")
+    assertThat(csvName).endsWith(".csv")
+  }
+
+  @Test
+  fun testParseExternalFileRoundTripsBackupJson() {
+    val json = """{"bookmarks":[],"tags":[]}"""
+    val uri = Uri.parse("content://quran.test/backup.json")
+    val fakeOps = FakeContentResolverOps(inputStream = ByteArrayInputStream(json.toByteArray()))
+    val presenter = QuranImportPresenter(context, importExportModel, fakeOps)
+
+    val parsed = presenter.parseExternalFile(uri)
+      .flatMapSingle { source -> importExportModel.readBookmarks(source) }
+      .blockingGet()!!
+    assertThat(parsed.bookmarks).isEmpty()
+    assertThat(parsed.tags).isEmpty()
+  }
+
   private class FakeMobileSyncImporter : MobileSyncImporter {
     override suspend fun importData(
       data: MobileSyncImportData,

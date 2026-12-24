@@ -17,6 +17,7 @@ class QuranPreferenceActivity : AppCompatActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     setContentView(R.layout.preferences)
+    window.setBackgroundDrawable(null)
 
     val root = findViewById<ViewGroup>(R.id.root)
     ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
@@ -49,6 +50,10 @@ class QuranPreferenceActivity : AppCompatActivity() {
 
   override fun onOptionsItemSelected(item: MenuItem): Boolean {
     if (item.itemId == android.R.id.home) {
+      val fragment = supportFragmentManager.findFragmentById(R.id.content)
+      if (fragment is QuranSettingsFragment && fragment.navigateBackIfInSubPage()) {
+        return true
+      }
       finish()
       return true
     }

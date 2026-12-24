@@ -205,7 +205,8 @@ fun formatHifzEntryScope(
 fun formatHifzEntryStatus(
   context: Context,
   entry: HifzEntry,
-  nowMillis: Long = System.currentTimeMillis()
+  nowMillis: Long = System.currentTimeMillis(),
+  showDeadlines: Boolean = true
 ): String {
   if (entry.isLearning) {
     return context.getString(R.string.hifz_tracker_status_learning)
@@ -215,7 +216,7 @@ fun formatHifzEntryStatus(
     1 -> context.getString(R.string.hifz_review_needs_work_title)
     else -> context.getString(R.string.hifz_review_hesitated_title)
   }
-  if (entry.nextReviewAt <= 0L) return strengthLabel
+  if (!showDeadlines || entry.nextReviewAt <= 0L) return strengthLabel
   val diff = entry.nextReviewAt - nowMillis
   val dayMs = TimeUnit.DAYS.toMillis(1)
   return when {
@@ -1128,6 +1129,7 @@ fun HifzEntryReviewModal(
   onMarkLearning: () -> Unit,
   onRemove: () -> Unit,
   onDismiss: () -> Unit,
+  showDeadlines: Boolean = true,
   footerActionLabel: String? = null,
   onFooterAction: (() -> Unit)? = null
 ) {
@@ -1182,18 +1184,18 @@ fun HifzEntryReviewModal(
           )
           Spacer(modifier = Modifier.height(5.dp))
           val badgeBg = when {
-            entry.isDue() -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+            showDeadlines && entry.isDue() -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
             entry.isMemorized -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
             else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
           }
           val badgeText = when {
-            entry.isDue() -> MaterialTheme.colorScheme.error
+            showDeadlines && entry.isDue() -> MaterialTheme.colorScheme.error
             entry.isMemorized -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.onSecondaryContainer
           }
           Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
             Text(
-              text = formatHifzEntryStatus(context, entry),
+              text = formatHifzEntryStatus(context, entry, showDeadlines = showDeadlines),
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Medium,
               color = badgeText,
@@ -1223,7 +1225,11 @@ fun HifzEntryReviewModal(
       HifzReviewOptionCard(
         dotColor = solidDot,
         title = stringResource(R.string.hifz_review_solid_title),
-        subtitle = formatNextIntervalCaption(context, solidDays),
+        subtitle = if (showDeadlines) {
+          formatNextIntervalCaption(context, solidDays)
+        } else {
+          stringResource(R.string.hifz_review_solid_short_desc)
+        },
         highlighted = activeStrength == 3,
         onClick = { closeSheet { onLogReview(3) } }
       )
@@ -1231,7 +1237,11 @@ fun HifzEntryReviewModal(
       HifzReviewOptionCard(
         dotColor = hesitatedDot,
         title = stringResource(R.string.hifz_review_hesitated_title),
-        subtitle = formatNextIntervalCaption(context, hesitatedDays),
+        subtitle = if (showDeadlines) {
+          formatNextIntervalCaption(context, hesitatedDays)
+        } else {
+          stringResource(R.string.hifz_review_hesitated_short_desc)
+        },
         highlighted = activeStrength == 2,
         onClick = { closeSheet { onLogReview(2) } }
       )
@@ -1239,7 +1249,11 @@ fun HifzEntryReviewModal(
       HifzReviewOptionCard(
         dotColor = needsWorkDot,
         title = stringResource(R.string.hifz_review_needs_work_title),
-        subtitle = formatNextIntervalCaption(context, needsWorkDays),
+        subtitle = if (showDeadlines) {
+          formatNextIntervalCaption(context, needsWorkDays)
+        } else {
+          stringResource(R.string.hifz_review_needs_work_short_desc)
+        },
         highlighted = activeStrength == 1,
         onClick = { closeSheet { onLogReview(1) } }
       )
@@ -1428,7 +1442,14 @@ fun EditHifzEntryDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.hifz_edit_details)) },
+    shape = RoundedCornerShape(24.dp),
+    title = {
+      Text(
+        text = stringResource(R.string.hifz_edit_details),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold
+      )
+    },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
@@ -1436,6 +1457,7 @@ fun EditHifzEntryDialog(
           onValueChange = { title = it },
           label = { Text(stringResource(R.string.hifz_custom_title_optional)) },
           singleLine = true,
+          shape = RoundedCornerShape(12.dp),
           modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
@@ -1443,6 +1465,7 @@ fun EditHifzEntryDialog(
           onValueChange = { note = it },
           label = { Text(stringResource(R.string.hifz_note_optional)) },
           maxLines = 3,
+          shape = RoundedCornerShape(12.dp),
           modifier = Modifier.fillMaxWidth()
         )
         Text(
@@ -1468,7 +1491,8 @@ fun EditHifzEntryDialog(
       }
     },
     confirmButton = {
-      TextButton(
+      Button(
+        shape = RoundedCornerShape(12.dp),
         onClick = {
           val clean = title.trim()
           if (clean.isNotEmpty()) {

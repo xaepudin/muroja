@@ -7,16 +7,27 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:gravity="center"
-    android:background="@color/panel_background_color"
-    tools:ignore="Overdraw"
-    >
+    android:gravity="center_horizontal"
+    android:background="@drawable/muroja_sheet_top_background"
+    tools:ignore="Overdraw">
+
+  <View
+      android:layout_width="36dp"
+      android:layout_height="4dp"
+      android:layout_gravity="center_horizontal"
+      android:layout_marginTop="8dp"
+      android:layout_marginBottom="4dp"
+      android:background="@drawable/chip_unselected_background" />
+
   <LinearLayout
       android:id="@+id/ayah_action_bar"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
+      android:gravity="center_vertical"
       android:orientation="horizontal"
-      >
+      android:paddingStart="6dp"
+      android:paddingEnd="8dp">
+
     <ImageView
         android:id="@+id/sliding_menu_close"
         android:layout_width="wrap_content"
@@ -27,19 +38,24 @@
         android:clickable="true"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_action_expand"
-        android:contentDescription="@string/cancel"
-        />
+        android:contentDescription="@string/cancel" />
+
     <com.quran.labs.androidquran.view.IconPageIndicator
         android:id="@+id/sliding_pager_indicator"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         app:indicatorColor="@color/indicator_color"
-        app:indicatorHeight="@dimen/icon_page_indicator_height"
-        />
+        app:indicatorHeight="@dimen/icon_page_indicator_height" />
   </LinearLayout>
+
+  <View
+      android:layout_width="match_parent"
+      android:layout_height="1dp"
+      android:background="@color/card_stroke_color" />
+
   <com.quran.labs.androidquran.view.QuranViewPager
       android:id="@+id/sliding_layout_pager"
       android:layout_width="match_parent"
-      android:layout_height="wrap_content"
-      />
+      android:layout_height="0dp"
+      android:layout_weight="1" />
 </LinearLayout>

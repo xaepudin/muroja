@@ -27,8 +27,76 @@
   <style name="NotificationTitle" parent="android:TextAppearance.StatusBar.EventContent.Title" />
 
   <style name="QuranDialogTheme" parent="Theme.AppCompat.DayNight.Dialog.Alert">
-    <item name="colorAccent">?attr/quranAccent</item>
-    <item name="android:backgroundDimAmount">0.3</item>
+    <item name="quranAccent">@color/accent_navy_gold</item>
+    <item name="colorAccent">@color/accent_navy_gold</item>
+    <item name="colorPrimary">@color/accent_navy_gold</item>
+    <item name="colorControlActivated">@color/accent_navy_gold</item>
+    <item name="android:windowBackground">@drawable/muroja_dialog_background</item>
+    <item name="android:textColorPrimary">@color/text_primary</item>
+    <item name="android:textColorSecondary">@color/sura_details_color</item>
+    <item name="android:backgroundDimAmount">0.42</item>
+    <item name="dialogCornerRadius">22dp</item>
+    <item name="listDividerAlertDialog">@null</item>
+    <item name="android:windowTitleStyle">@style/MurojaDialogTitleTextStyle</item>
+    <item name="buttonBarPositiveButtonStyle">@style/MurojaDialogPositiveButton</item>
+    <item name="buttonBarNegativeButtonStyle">@style/MurojaDialogNegativeButton</item>
+    <item name="buttonBarNeutralButtonStyle">@style/MurojaDialogNegativeButton</item>
+    <item name="android:buttonBarPositiveButtonStyle">@style/MurojaDialogPositiveButton</item>
+    <item name="android:buttonBarNegativeButtonStyle">@style/MurojaDialogNegativeButton</item>
+    <item name="android:buttonBarNeutralButtonStyle">@style/MurojaDialogNegativeButton</item>
+  </style>
+
+  <style name="MurojaDialogTitleTextStyle" parent="RtlOverlay.DialogWindowTitle.AppCompat">
+    <item name="android:textAppearance">@style/MurojaDialogTitleTextAppearance</item>
+  </style>
+
+  <style name="MurojaDialogTitleTextAppearance" parent="TextAppearance.AppCompat.Title">
+    <item name="android:textColor">@color/text_primary</item>
+    <item name="android:textSize">18sp</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
+  </style>
+
+  <style name="MurojaDialogPositiveButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+    <item name="android:textAllCaps">false</item>
+    <item name="android:textColor">@color/accent_navy_gold</item>
+    <item name="android:textSize">14sp</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
+    <item name="android:background">@drawable/muroja_dialog_button_bg</item>
+    <item name="android:minWidth">64dp</item>
+    <item name="android:paddingStart">14dp</item>
+    <item name="android:paddingEnd">14dp</item>
+  </style>
+
+  <style name="MurojaDialogNegativeButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+    <item name="android:textAllCaps">false</item>
+    <item name="android:textColor">@color/sura_details_color</item>
+    <item name="android:textSize">14sp</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
+    <item name="android:background">@drawable/muroja_dialog_button_bg</item>
+    <item name="android:minWidth">64dp</item>
+    <item name="android:paddingStart">14dp</item>
+    <item name="android:paddingEnd">14dp</item>
+  </style>
+
+  <style name="MurojaPopupMenuStyle" parent="Widget.AppCompat.PopupMenu">
+    <item name="android:popupBackground">@drawable/muroja_popup_background</item>
+    <item name="android:popupElevation">8dp</item>
+  </style>
+
+  <style name="MurojaOverflowMenuStyle" parent="Widget.AppCompat.PopupMenu.Overflow">
+    <item name="android:popupBackground">@drawable/muroja_popup_background</item>
+    <item name="android:popupElevation">8dp</item>
+  </style>
+
+  <style name="MurojaListPopupWindowStyle" parent="Widget.AppCompat.ListPopupWindow">
+    <item name="android:popupBackground">@drawable/muroja_popup_background</item>
+    <item name="android:popupElevation">8dp</item>
+  </style>
+
+  <style name="MurojaPopupMenuTextAppearance" parent="TextAppearance.AppCompat.Widget.PopupMenu.Large">
+    <item name="android:textColor">@color/text_primary</item>
+    <item name="android:textSize">14.5sp</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
   </style>
 
   <style name="TranslationText">
@@ -77,27 +145,28 @@
 
   <style name="SherlockDropDownItem">
     <item name="android:textAppearance">@style/SherlockDropDownItemText</item>
-    <item name="android:paddingLeft">8dp</item>
-    <item name="android:paddingRight">8dp</item>
+    <item name="android:paddingStart">16dp</item>
+    <item name="android:paddingEnd">16dp</item>
     <item name="android:gravity">center_vertical</item>
   </style>
 
   <style name="SherlockDropDownItemText">
-    <item name="android:textColor">@color/sherlock_primary_text_disable</item>
-    <item name="android:textSize">16sp</item>
-    <item name="android:textStyle">normal</item>
+    <item name="android:textColor">@color/text_primary</item>
+    <item name="android:textSize">14.5sp</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
   </style>
 
   <style name="SherlockSpinnerItem">
     <item name="android:textAppearance">@style/SherlockSpinnerItemText</item>
-    <item name="android:paddingLeft">8dp</item>
-    <item name="android:paddingRight">8dp</item>
+    <item name="android:paddingStart">8dp</item>
+    <item name="android:paddingEnd">8dp</item>
+    <item name="android:gravity">center_vertical</item>
   </style>
 
   <style name="SherlockSpinnerItemText">
-    <item name="android:textColor">@color/sherlock_primary_text</item>
-    <item name="android:textSize">16sp</item>
-    <item name="android:textStyle">normal</item>
+    <item name="android:textColor">@color/text_primary</item>
+    <item name="android:textSize">14sp</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
   </style>
 
   <style name="ToastText">

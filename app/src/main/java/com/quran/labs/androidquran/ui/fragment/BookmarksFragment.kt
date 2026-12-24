@@ -7,12 +7,12 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
-import android.view.MenuInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -46,7 +47,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -70,9 +77,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.quran.data.core.QuranInfo
+import com.quran.data.dao.BookmarkSortOrder
+import com.quran.data.dao.BookmarksDao
+import com.quran.data.dao.ReadingBookmarksDao
+import com.quran.data.model.bookmark.EmptyReadingBookmark
+import com.quran.data.model.bookmark.ReadingBookmark
 import com.quran.data.model.bookmark.Tag
+import com.quran.data.model.collection.OldPageBookmarksCollection
 import com.quran.labs.androidquran.QuranApplication
 import com.quran.labs.androidquran.R
 import com.quran.labs.androidquran.common.ui.core.CollectionNames
@@ -97,6 +112,7 @@ import com.quran.labs.androidquran.ui.collection.CollectionToHifz
 import com.quran.labs.androidquran.ui.helpers.BookmarkUIConverter
 import com.quran.labs.androidquran.ui.helpers.QuranListAdapter.QuranTouchListener
 import com.quran.labs.androidquran.ui.helpers.QuranRow
+import com.quran.labs.androidquran.ui.helpers.QuranRowFactory
 import com.quran.labs.androidquran.ui.notes.AyahNotesActivity
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.mobile.collection.AyahCollectionDao
@@ -105,7 +121,11 @@ import com.quran.mobile.collection.HifzEntryDao
 import com.quran.mobile.collection.model.AyahCollection
 import com.quran.mobile.feature.sync.QuranSyncManager
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Option 1 · Unified Library Shelf for the Collections Tab.
@@ -122,9 +142,20 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
   private val oldPageBookmarksState = mutableStateOf<Tag?>(null)
   private val rowDensityState = mutableStateOf(ListRowDensity.STANDARD)
 
+  @Immutable
+  private data class CollectionsDataSnapshot(
+    val collections: List<AyahCollection>,
+    val pinnedCollections: List<AyahCollection>,
+    val tadabburNoteCount: Int,
+    val placedReadingBookmarks: List<ReadingBookmark>
+  )
+
   @Inject lateinit var bookmarkPresenter: BookmarkPresenter
   @Inject lateinit var bookmarksContextualModePresenter: BookmarksContextualModePresenter
   @Inject lateinit var bookmarkUIConverter: BookmarkUIConverter
+  @Inject lateinit var readingBookmarksDao: ReadingBookmarksDao
+  @Inject lateinit var bookmarksDao: BookmarksDao
+  @Inject lateinit var quranRowFactory: QuranRowFactory
   @Inject lateinit var legacyBookmarksMigrator: LegacyBookmarksMigrator
   @Inject lateinit var syncManager: QuranSyncManager
   @Inject lateinit var collectionDao: AyahCollectionDao
@@ -138,7 +169,6 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
     super.onAttach(context)
     (context.applicationContext as QuranApplication).applicationComponent.inject(this)
     rowDensityState.value = ListRowDensity.fromKey(quranSettings.listRowDensity)
-    setHasOptionsMenu(true)
   }
 
   override fun onResume() {
@@ -151,9 +181,6 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
     container: ViewGroup?,
     savedInstanceState: Bundle?
   ): View {
-    lifecycleScope.launch {
-      unifiedCollectionMigrator.migrateIfNeeded()
-    }
     return ComposeView(requireContext()).apply {
       setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
       setContent {
@@ -161,31 +188,6 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
           CollectionsLibraryContent()
         }
       }
-    }
-  }
-
-  override fun onStart() {
-    super.onStart()
-    bookmarkPresenter.setTagsSectionVisible(true)
-    bookmarkPresenter.ensureReadingBookmarksExpanded()
-    bookmarkPresenter.bind(this)
-    if (bookmarkPresenter.isGroupedByTags) {
-      bookmarkPresenter.toggleGroupByTags()
-    }
-    bookmarksContextualModePresenter.bind(this)
-  }
-
-  override fun onStop() {
-    bookmarkPresenter.unbind(this)
-    bookmarksContextualModePresenter.unbind(this)
-    super.onStop()
-  }
-
-  override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {
-    super.onCreateOptionsMenu(menu, inflater)
-    menu.findItem(R.id.sort)?.apply {
-      isVisible = false
-      isEnabled = false
     }
   }
 
@@ -202,19 +204,65 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
     val scope = rememberCoroutineScope()
     val useDark = isSystemInDarkTheme()
 
-    val collections by collectionDao.collectionsFlow().collectAsState(initial = emptyList())
-    val tadabburNoteCount by ayahNoteDao.noteCountFlow().collectAsState(initial = 0)
-    val readingBookmarks = readingBookmarkRowsState.value
+    val snapshotFlow = remember {
+      combine(
+        collectionDao.collectionsFlow(),
+        ayahNoteDao.noteCountFlow(),
+        readingBookmarksDao.readingBookmarksFlow()
+      ) { collections, noteCount, rawBookmarks ->
+        CollectionsDataSnapshot(
+          collections = collections,
+          pinnedCollections = collections.filter { it.pinned },
+          tadabburNoteCount = noteCount,
+          placedReadingBookmarks = rawBookmarks
+            .filterNot { it is EmptyReadingBookmark }
+            .sortedBy { it.slot }
+        )
+      }.flowOn(Dispatchers.Default)
+    }
+
+    val snapshot by snapshotFlow.collectAsStateWithLifecycle(
+      initialValue = null,
+      minActiveState = Lifecycle.State.STARTED
+    )
+    val loaded = snapshot
+    if (loaded == null) {
+      Box(modifier = Modifier.fillMaxSize())
+      return
+    }
+    val collections = loaded.collections
+    val pinnedCollections = loaded.pinnedCollections
+    val tadabburNoteCount = loaded.tadabburNoteCount
+    val readingBookmarks = remember(loaded.placedReadingBookmarks, readingBookmarkRowsState.value) {
+      if (loaded.placedReadingBookmarks.isNotEmpty()) {
+        loaded.placedReadingBookmarks.map { quranRowFactory.fromReadingBookmark(context, it) }
+      } else {
+        readingBookmarkRowsState.value
+      }
+    }
     val oldPageTag = oldPageBookmarksState.value
     val rowDensity = rowDensityState.value
-    val migrationFailure by legacyBookmarksMigrator.failure.collectAsState()
-    val migrationRetrying by legacyBookmarksMigrator.isRetrying.collectAsState()
+    val migrationFailure by legacyBookmarksMigrator.failure
+      .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
+    val migrationRetrying by legacyBookmarksMigrator.isRetrying
+      .collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
+
+    LaunchedEffect(Unit) {
+      if (!quranSettings.shouldShowOldPageBookmarksCard()) return@LaunchedEffect
+      val legacyTag = withContext(Dispatchers.IO) {
+        val candidate = bookmarksDao.tags()
+          .firstOrNull { !it.isSystem && OldPageBookmarksCollection.matches(it.name) }
+          ?: return@withContext null
+        val hasAyahs = bookmarksDao.bookmarks(BookmarkSortOrder.SORT_LOCATION)
+          .any { candidate.id in it.tags }
+        candidate.takeIf { hasAyahs }
+      }
+      if (legacyTag != null) {
+        oldPageBookmarksState.value = legacyTag
+      }
+    }
 
     var actionSheetCollection by remember { mutableStateOf<AyahCollection?>(null) }
-
-    val pinnedCollections = remember(collections) {
-      collections.filter { it.pinned }
-    }
 
     val emerald = if (useDark) Color(0xFF38C28F) else Color(0xFF187A59)
     val amber = if (useDark) Color(0xFFE2A03F) else Color(0xFFC47D1A)
@@ -245,9 +293,7 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
     }
 
     Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(colorResource(R.color.surface))
+      modifier = Modifier.fillMaxSize()
     ) {
       LazyColumn(
         contentPadding = PaddingValues(
@@ -256,7 +302,7 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
           top = 14.dp,
           bottom = 96.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.Top,
         modifier = Modifier
           .fillMaxSize()
           .navigationBarsPadding()
@@ -264,37 +310,43 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
         // Optional migration notices
         migrationFailure?.let { failure ->
           item(key = "migration_notice") {
-            BookmarkMigrationNotice(
-              failure = failure,
-              retrying = migrationRetrying,
-              onRetry = { (activity as? QuranActivity)?.retryBookmarkMigration(failure) },
-              onDismiss = { legacyBookmarksMigrator.dismiss(failure) }
-            )
+            Box(modifier = Modifier.padding(bottom = 16.dp)) {
+              BookmarkMigrationNotice(
+                failure = failure,
+                retrying = migrationRetrying,
+                onRetry = { (activity as? QuranActivity)?.retryBookmarkMigration(failure) },
+                onDismiss = { legacyBookmarksMigrator.dismiss(failure) }
+              )
+            }
           }
         }
 
         if (oldPageTag != null) {
           item(key = "old_page_bookmarks") {
-            OldPageBookmarksCard(
-              onOpen = {
-                val tag = oldPageBookmarksState.value ?: return@OldPageBookmarksCard
-                bookmarkPresenter.dismissOldPageBookmarksCard()
-                oldPageBookmarksState.value = null
-                val name = CollectionNames.displayName(context, tag)
-                startActivity(BookmarkListActivity.collectionIntent(context, tag.id, name))
-              },
-              onDismiss = {
-                bookmarkPresenter.dismissOldPageBookmarksCard()
-                oldPageBookmarksState.value = null
-              }
-            )
+            Box(modifier = Modifier.padding(bottom = 16.dp)) {
+              OldPageBookmarksCard(
+                onOpen = {
+                  val tag = oldPageBookmarksState.value ?: return@OldPageBookmarksCard
+                  bookmarkPresenter.dismissOldPageBookmarksCard()
+                  oldPageBookmarksState.value = null
+                  val name = CollectionNames.displayName(context, tag)
+                  startActivity(BookmarkListActivity.collectionIntent(context, tag.id, name))
+                },
+                onDismiss = {
+                  bookmarkPresenter.dismissOldPageBookmarksCard()
+                  oldPageBookmarksState.value = null
+                }
+              )
+            }
           }
         }
 
         // 1. Calm Library Header with visible Starter Packs & Import pills
         item(key = "collections_header") {
           Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
@@ -338,7 +390,10 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
         // 2. Pinned Horizontal Shelf
         if (pinnedCollections.isNotEmpty()) {
           item(key = "pinned_shelf") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.padding(bottom = 16.dp)
+            ) {
               ShelfKicker(stringResource(R.string.collection_shelf_pinned))
               LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(items = pinnedCollections, key = { "pin_${it.id}" }) { col ->
@@ -406,6 +461,7 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             modifier = Modifier
               .fillMaxWidth()
+              .padding(bottom = 16.dp)
               .clip(RoundedCornerShape(16.dp))
               .clickable(role = Role.Button) {
                 startActivity(AyahNotesActivity.intent(context))
@@ -465,13 +521,15 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
         }
 
         // 4. My Library (All Collections) or Clean Empty State
-        item(key = "collections_library") {
-          if (collections.isEmpty()) {
+        if (collections.isEmpty()) {
+          item(key = "collections_library_empty") {
             Surface(
               shape = RoundedCornerShape(16.dp),
               color = MaterialTheme.colorScheme.surfaceContainerLow,
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-              modifier = Modifier.fillMaxWidth()
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp)
             ) {
               Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -515,106 +573,102 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
                 }
               }
             }
-          } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          }
+        } else {
+          item(key = "collections_library_header", contentType = "shelf_kicker") {
+            Box(modifier = Modifier.padding(bottom = 8.dp)) {
               ShelfKicker(stringResource(R.string.collection_shelf_library))
-              Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+          }
+          itemsIndexed(
+            items = collections,
+            key = { _, col -> "col_${col.id}" },
+            contentType = { _, _ -> "collection_row" }
+          ) { idx, col ->
+            val isFirst = idx == 0
+            val isLast = idx == collections.lastIndex
+            val swatch = col.color?.let { HighlightColors[it].color } ?: emerald
+            val countText = pluralStringResource(
+              R.plurals.collection_entry_count,
+              col.entryCount,
+              col.entryCount
+            )
+            val subtitle = if (col.note.isNotBlank()) "$countText · ${col.note}" else countText
+
+            GroupedCardRowItem(
+              isFirst = isFirst,
+              isLast = isLast,
+              bottomSpacing = 16.dp
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
+                  .combinedClickable(
+                    onClick = { openCollection(col) },
+                    onLongClick = { actionSheetCollection = col }
+                  )
+                  .padding(
+                    start = 13.dp,
+                    end = 10.dp,
+                    top = rowDensity.composeVerticalPaddingDp.dp,
+                    bottom = rowDensity.composeVerticalPaddingDp.dp
+                  ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp)
               ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                  collections.forEachIndexed { idx, col ->
-                    val swatch = col.color?.let { HighlightColors[it].color } ?: emerald
-                    val countText = pluralStringResource(
-                      R.plurals.collection_entry_count,
-                      col.entryCount,
-                      col.entryCount
+                Box(
+                  modifier = Modifier
+                    .width(4.dp)
+                    .height(rowDensity.spineHeightDp.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(swatch)
+                )
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                  Text(
+                    text = col.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = rowDensity.titleSp.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = rowDensity.subtitleSp.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+                if (col.entryCount > 0) {
+                  Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = emerald.copy(alpha = if (useDark) 0.18f else 0.11f),
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(999.dp))
+                      .clickable(role = Role.Button) { openCollection(col, startOnEntries = false) }
+                  ) {
+                    Text(
+                      text = stringResource(R.string.collection_tab_read),
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = emerald,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
-                    val subtitle = buildList {
-                      add(countText)
-                      if (col.note.isNotBlank()) add(col.note)
-                    }.joinToString(" · ")
-
-                    Row(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
-                        .combinedClickable(
-                          onClick = { openCollection(col) },
-                          onLongClick = { actionSheetCollection = col }
-                        )
-                        .padding(
-                          start = 13.dp,
-                          end = 10.dp,
-                          top = rowDensity.composeVerticalPaddingDp.dp,
-                          bottom = rowDensity.composeVerticalPaddingDp.dp
-                        ),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(11.dp)
-                    ) {
-                      Box(
-                        modifier = Modifier
-                          .width(4.dp)
-                          .height(rowDensity.spineHeightDp.dp)
-                          .clip(RoundedCornerShape(999.dp))
-                          .background(swatch)
-                      )
-                      Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                      ) {
-                        Text(
-                          text = col.name,
-                          style = MaterialTheme.typography.bodyMedium,
-                          fontSize = rowDensity.titleSp.sp,
-                          fontWeight = FontWeight.Bold,
-                          color = MaterialTheme.colorScheme.onSurface,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                          text = subtitle,
-                          style = MaterialTheme.typography.bodySmall,
-                          fontSize = rowDensity.subtitleSp.sp,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis
-                        )
-                      }
-                      if (col.entryCount > 0) {
-                        Surface(
-                          shape = RoundedCornerShape(999.dp),
-                          color = emerald.copy(alpha = if (useDark) 0.18f else 0.11f),
-                          modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable(role = Role.Button) { openCollection(col, startOnEntries = false) }
-                        ) {
-                          Text(
-                            text = stringResource(R.string.collection_tab_read),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = emerald,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                          )
-                        }
-                      } else {
-                        Icon(
-                          imageVector = QuranIcons.ChevronRight,
-                          contentDescription = null,
-                          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                          modifier = Modifier.size(18.dp)
-                        )
-                      }
-                    }
-
-                    if (idx < collections.lastIndex) {
-                      HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                        modifier = Modifier.padding(horizontal = 14.dp)
-                      )
-                    }
                   }
+                } else {
+                  Icon(
+                    imageVector = QuranIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                  )
                 }
               }
             }
@@ -623,78 +677,76 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
 
         // 5. Reading Bookmarks Section (Preserved!)
         if (readingBookmarks.isNotEmpty()) {
-          item(key = "reading_bookmarks_shelf") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          item(key = "reading_bookmarks_header", contentType = "shelf_kicker") {
+            Box(modifier = Modifier.padding(bottom = 8.dp)) {
               ShelfKicker(stringResource(R.string.reading_bookmarks))
-              Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+          }
+          itemsIndexed(
+            items = readingBookmarks,
+            key = { idx, row -> "rb_${row.readingBookmarkType}_${row.page}_$idx" },
+            contentType = { _, _ -> "reading_bookmark_row" }
+          ) { idx, row ->
+            val isFirst = idx == 0
+            val isLast = idx == readingBookmarks.lastIndex
+            val bookmarkTint = row.imageFilterColorResource?.let { colorResource(it) } ?: emerald
+            val bookmarkIconRes = row.imageResource ?: R.drawable.ic_bookmark_filled_24
+            GroupedCardRowItem(
+              isFirst = isFirst,
+              isLast = isLast,
+              bottomSpacing = 16.dp
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
+                  .clickable {
+                    (activity as? QuranActivity)?.jumpTo(row)
+                  }
+                  .padding(
+                    horizontal = 14.dp,
+                    vertical = rowDensity.composeVerticalPaddingDp.dp
+                  ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp)
               ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                  readingBookmarks.forEachIndexed { idx, row ->
-                    val bookmarkTint = row.imageFilterColorResource?.let { colorResource(it) } ?: emerald
-                    val bookmarkIconRes = row.imageResource ?: R.drawable.ic_bookmark_filled_24
-                    Row(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = rowDensity.rowMinHeightDp.dp)
-                        .clickable {
-                          (activity as? QuranActivity)?.jumpTo(row)
-                        }
-                        .padding(
-                          horizontal = 14.dp,
-                          vertical = rowDensity.composeVerticalPaddingDp.dp
-                        ),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(11.dp)
-                    ) {
-                      Icon(
-                        painter = painterResource(bookmarkIconRes),
-                        contentDescription = row.imageContentDescription,
-                        tint = bookmarkTint,
-                        modifier = Modifier.size(20.dp)
-                      )
-                      Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                      ) {
-                        Text(
-                          text = row.text,
-                          style = MaterialTheme.typography.bodyMedium,
-                          fontSize = rowDensity.titleSp.sp,
-                          fontWeight = FontWeight.SemiBold,
-                          color = MaterialTheme.colorScheme.onSurface,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis
-                        )
-                        val meta = row.metadata
-                        if (!meta.isNullOrBlank()) {
-                          Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = rowDensity.subtitleSp.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                          )
-                        }
-                      }
-                      Icon(
-                        imageVector = QuranIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                      )
-                    }
-                    if (idx < readingBookmarks.lastIndex) {
-                      HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                        modifier = Modifier.padding(horizontal = 14.dp)
-                      )
-                    }
+                Icon(
+                  painter = painterResource(bookmarkIconRes),
+                  contentDescription = row.imageContentDescription,
+                  tint = bookmarkTint,
+                  modifier = Modifier.size(20.dp)
+                )
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                  Text(
+                    text = row.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = rowDensity.titleSp.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  val meta = row.metadata
+                  if (!meta.isNullOrBlank()) {
+                    Text(
+                      text = meta,
+                      style = MaterialTheme.typography.bodySmall,
+                      fontSize = rowDensity.subtitleSp.sp,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
                   }
                 }
+                Icon(
+                  imageVector = QuranIcons.ChevronRight,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(18.dp)
+                )
               }
             }
           }
@@ -827,6 +879,69 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
   }
 
   @Composable
+  private fun GroupedCardRowItem(
+    isFirst: Boolean,
+    isLast: Boolean,
+    bottomSpacing: androidx.compose.ui.unit.Dp,
+    content: @Composable () -> Unit
+  ) {
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    val containerModifier = when {
+      isFirst && isLast -> Modifier
+        .fillMaxWidth()
+        .padding(bottom = bottomSpacing)
+        .background(cardColor, SINGLE_CARD_SHAPE)
+        .border(1.dp, borderColor, SINGLE_CARD_SHAPE)
+
+      !isFirst && !isLast -> Modifier
+        .fillMaxWidth()
+        .background(cardColor)
+        .drawWithContent {
+          drawContent()
+          val strokePx = 1.dp.toPx()
+          val half = strokePx / 2f
+          drawLine(borderColor, Offset(half, 0f), Offset(half, size.height), strokePx)
+          drawLine(borderColor, Offset(size.width - half, 0f), Offset(size.width - half, size.height), strokePx)
+        }
+
+      else -> {
+        val shape = if (isFirst) TOP_CARD_SHAPE else BOTTOM_CARD_SHAPE
+        Modifier
+          .fillMaxWidth()
+          .padding(bottom = if (isLast) bottomSpacing else 0.dp)
+          .clip(shape)
+          .background(cardColor)
+          .drawWithContent {
+            drawContent()
+            val strokePx = 1.dp.toPx()
+            val half = strokePx / 2f
+            val radiusPx = 16.dp.toPx()
+            val top = if (isFirst) half else -(radiusPx + strokePx)
+            val bottom = if (isLast) size.height - half else size.height + radiusPx + strokePx
+            drawRoundRect(
+              color = borderColor,
+              topLeft = Offset(half, top),
+              size = Size(size.width - strokePx, bottom - top),
+              cornerRadius = CornerRadius(radiusPx, radiusPx),
+              style = Stroke(width = strokePx)
+            )
+          }
+      }
+    }
+    Column(modifier = containerModifier) {
+      content()
+      if (!isLast) {
+        HorizontalDivider(
+          color = dividerColor,
+          modifier = Modifier.padding(horizontal = 14.dp)
+        )
+      }
+    }
+  }
+
+  @Composable
   private fun ShelfKicker(text: String) {
     Text(
       text = text.uppercase(),
@@ -877,6 +992,10 @@ class BookmarksFragment : Fragment(), QuranTouchListener, BookmarkView {
   fun onCloseContextualActionMenu() = Unit
 
   companion object {
+    private val SINGLE_CARD_SHAPE = RoundedCornerShape(16.dp)
+    private val TOP_CARD_SHAPE = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    private val BOTTOM_CARD_SHAPE = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+
     fun newInstance(): BookmarksFragment = BookmarksFragment()
   }
 }

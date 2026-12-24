@@ -11,9 +11,14 @@ import android.text.TextUtils
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.app.ActivityCompat
 import androidx.core.app.ActivityCompat.OnRequestPermissionsResultCallback
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.withResumed
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.work.WorkManager
@@ -22,11 +27,12 @@ import com.quran.data.model.Page
 import com.quran.data.model.QuranDataStatus
 import com.quran.data.model.SuraAyah
 import com.quran.labs.androidquran.ayahsearch.AyahSearchActivity
+import com.quran.labs.androidquran.common.ui.core.QuranTheme
 import com.quran.labs.androidquran.data.Constants
 import com.quran.labs.androidquran.presenter.data.QuranDataPresenter
 import com.quran.labs.androidquran.service.QuranDownloadService
 import com.quran.labs.androidquran.service.util.DefaultDownloadReceiver
-import com.quran.labs.androidquran.service.util.DefaultDownloadReceiver.SimpleDownloadListener
+import com.quran.labs.androidquran.service.util.DefaultDownloadReceiver.DownloadListener
 import com.quran.labs.androidquran.service.util.PermissionUtil
 import com.quran.labs.androidquran.service.util.QuranDownloadNotifier.ProgressIntent
 import com.quran.labs.androidquran.service.util.ServiceIntentHelper
@@ -34,6 +40,8 @@ import com.quran.labs.androidquran.ui.PagerActivity
 import com.quran.labs.androidquran.ui.QuranActivity
 import com.quran.labs.androidquran.ui.collection.CollectionReadingActivity
 import com.quran.labs.androidquran.ui.helpers.QuranNavigator
+import com.quran.labs.androidquran.ui.onboarding.MurojaOnboardingScreen
+import com.quran.labs.androidquran.ui.onboarding.OnboardingDownloadUiState
 import com.quran.labs.androidquran.ui.whatsnew.AnnouncementActivity
 import com.quran.labs.androidquran.util.QuranFileUtils
 import com.quran.labs.androidquran.util.QuranScreenInfo
@@ -68,7 +76,7 @@ import java.util.concurrent.TimeUnit.MILLISECONDS
  * and [QuranDownloadService] is (mostly) used to perform the actual downloading of
  * any Quran data.
  */
-class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequestPermissionsResultCallback {
+class QuranDataActivity : AppCompatActivity(), DownloadListener, OnRequestPermissionsResultCallback {
 
   @Inject lateinit var quranNavigatorFactory: QuranNavigator.Factory
   private val quranNavigator by lazy { quranNavigatorFactory.create(this) }
@@ -100,6 +108,8 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
   private var lastForceValue: Boolean = false
   private var didCheckPermissions: Boolean = false
   private var launchJob: Job? = null
+  private var showingOnboarding: Boolean = false
+  private val onboardingDownloadState = mutableStateOf(OnboardingDownloadUiState())
 
   private val scope = MainScope()
 
@@ -276,7 +286,44 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
     }
   }
 
+  override fun updateDownloadProgress(progress: Int, downloadedSize: Long, totalSize: Long) {
+    if (!showingOnboarding) {
+      showOnboardingScreen(needsDownload = true)
+    }
+    onboardingDownloadState.value = OnboardingDownloadUiState(
+      isDownloading = true,
+      isProcessing = false,
+      progressPercent = progress,
+      downloadedBytes = downloadedSize.coerceAtLeast(0L),
+      totalBytes = totalSize.coerceAtLeast(0L)
+    )
+  }
+
+  override fun updateProcessingProgress(progress: Int, processFiles: Int, totalFiles: Int) {
+    if (!showingOnboarding) {
+      showOnboardingScreen(needsDownload = true)
+    }
+    onboardingDownloadState.value = OnboardingDownloadUiState(
+      isDownloading = false,
+      isProcessing = true,
+      progressPercent = progress,
+      processedFiles = processFiles,
+      totalFiles = totalFiles
+    )
+  }
+
+  override fun handleDownloadTemporaryError(errorId: Int) {
+    if (!showingOnboarding) {
+      showOnboardingScreen(needsDownload = true)
+    }
+    onboardingDownloadState.value = onboardingDownloadState.value.copy(
+      isDownloading = true,
+      temporaryErrorMessage = getString(errorId)
+    )
+  }
+
   override fun handleDownloadSuccess() {
+    onboardingDownloadState.value = OnboardingDownloadUiState()
     if (quranDataStatus != null && !quranDataStatus!!.havePages()) {
       // didn't have pages before and the download succeeded, which means
       // full zip download was done - let's mark partial pages checker as
@@ -288,11 +335,13 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
       WorkManager.getInstance(applicationContext)
           .cancelUniqueWork(WorkerConstants.CLEANUP_PREFIX + pageType)
     }
+    quranSettings.setOnboardingCompleted(true)
     quranSettings.removeShouldFetchPages()
     runListView()
   }
 
   override fun handleDownloadFailure(errId: Int) {
+    onboardingDownloadState.value = OnboardingDownloadUiState()
     if (errorDialog != null && errorDialog!!.isShowing) {
       return
     }
@@ -349,6 +398,11 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
           showFatalErrorDialog(errorId)
         }
         quranSettings.shouldFetchPages() -> {
+          showOnboardingScreen(needsDownload = true)
+          onboardingDownloadState.value = OnboardingDownloadUiState(
+            isDownloading = true,
+            progressPercent = -1
+          )
           downloadQuranImages(false)
         }
         else -> {
@@ -461,8 +515,61 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
     startService(intent)
   }
 
+  private fun showOnboardingScreen(needsDownload: Boolean) {
+    if (showingOnboarding) return
+    showingOnboarding = true
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    val composeView = ComposeView(this).apply {
+      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+      setContent {
+        QuranTheme(useDarkTheme = isSystemInDarkTheme()) {
+          MurojaOnboardingScreen(
+            needsDownload = needsDownload,
+            isReplayMode = false,
+            downloadState = onboardingDownloadState.value,
+            onStartDownload = {
+              quranSettings.setShouldFetchPages(true)
+              onboardingDownloadState.value = OnboardingDownloadUiState(
+                isDownloading = true,
+                progressPercent = -1
+              )
+              downloadQuranImages(true)
+            },
+            onSkipDownload = {
+              quranSettings.setOnboardingCompleted(true)
+              runListViewWithoutPages()
+            },
+            onCancelDownload = {
+              cancelMushafDownload()
+            },
+            onFinishReplay = {
+              quranSettings.setOnboardingCompleted(true)
+              runListView()
+            }
+          )
+        }
+      }
+    }
+    setContentView(composeView)
+  }
+
+  private fun cancelMushafDownload() {
+    val cancelIntent = Intent(this, QuranDownloadService::class.java).apply {
+      action = QuranDownloadService.ACTION_CANCEL_DOWNLOADS
+    }
+    startService(cancelIntent)
+    quranSettings.setShouldFetchPages(false)
+    onboardingDownloadState.value = OnboardingDownloadUiState()
+  }
+
   private fun promptForDownload() {
     val dataStatus = quranDataStatus ?: return
+    val isPatch = dataStatus.patchParam?.isNotEmpty() == true
+    if (!isPatch && !isPageRequest) {
+      showOnboardingScreen(needsDownload = true)
+      return
+    }
+
     val message = if (dataStatus.needPortrait()) {
       R.string.downloadPrompt
     } else if (quranScreenInfo.isDualPageMode && dataStatus.needLandscape()) {

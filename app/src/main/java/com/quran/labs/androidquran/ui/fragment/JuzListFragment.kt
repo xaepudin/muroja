@@ -66,8 +66,9 @@ class JuzListFragment : Fragment() {
     val context = requireContext()
     val recyclerView = view.findViewById<RecyclerView>(R.id.recycler_view).apply {
       setHasFixedSize(true)
+      setItemViewCacheSize(12)
       layoutManager = LinearLayoutManager(context)
-      itemAnimator = DefaultItemAnimator()
+      itemAnimator = null
     }
 
     val adapter = QuranListAdapter(context, recyclerView, emptyArray(), false)
@@ -111,7 +112,7 @@ class JuzListFragment : Fragment() {
       val activity = activity as? QuranActivity
       if (activity != null) {
         var hadRecentPage = false
-        viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
           activity.latestPageFlow.collect { page ->
             if (page != Constants.NO_PAGE) {
               recyclerView?.scrollToPosition((quranInfo.getJuzFromPage(page) - 1) * 9)

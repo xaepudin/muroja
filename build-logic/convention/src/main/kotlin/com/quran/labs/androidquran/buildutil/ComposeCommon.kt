@@ -20,6 +20,11 @@ fun CommonExtension.applyComposeCommon(project: Project) {
     // https://issuetracker.google.com/issues/362780328
     includeSourceInformation.set(true)
 
+    val stabilityConfig = project.isolated.rootProject.projectDirectory.file("compose_compiler_config.conf")
+    if (stabilityConfig.asFile.exists()) {
+      stabilityConfigurationFiles.add(stabilityConfig)
+    }
+
     if (project.findProperty("composeCompilerReports") == "true") {
       reportsDestination.set(project.layout.buildDirectory.get().asFile.resolve("compose_compiler"))
       metricsDestination.set(project.layout.buildDirectory.get().asFile.resolve("compose_compiler"))

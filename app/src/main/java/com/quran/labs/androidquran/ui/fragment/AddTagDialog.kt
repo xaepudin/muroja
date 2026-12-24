@@ -86,6 +86,7 @@ class AddTagDialog : DialogFragment() {
 
     builder.setView(layout)
     builder.setPositiveButton(getString(R.string.dialog_ok)) { _, _ -> }
+    builder.setNegativeButton(com.quran.mobile.common.ui.core.R.string.cancel) { _, _ -> dismiss() }
 
     return builder.create()
   }

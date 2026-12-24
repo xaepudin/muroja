@@ -1,37 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:background="@color/surface">
 
   <LinearLayout
-      android:id="@+id/toolbar_area"
+      android:id="@+id/root"
       android:layout_width="match_parent"
-      android:layout_height="wrap_content"
-      android:orientation="vertical"
-      android:background="@color/toolbar">
+      android:layout_height="match_parent"
+      android:orientation="vertical">
 
-    <androidx.appcompat.widget.Toolbar
-        android:id="@+id/toolbar"
-        style="@style/ToolBarArea"
+    <LinearLayout
+        android:id="@+id/toolbar_area"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:theme="@style/ToolbarStyle"
-        app:popupTheme="@style/ThemeOverlay.AppCompat"
-        app:subtitleTextAppearance="@style/ToolbarSubtitleText"
-        app:titleTextAppearance="@style/ToolbarTitleText" />
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@color/toolbar">
 
-    <com.quran.labs.androidquran.view.SlidingTabLayout
-        android:id="@+id/indicator"
-        style="@style/ToolBarArea"
+      <androidx.appcompat.widget.Toolbar
+          android:id="@+id/toolbar"
+          style="@style/ToolBarArea"
+          android:layout_width="match_parent"
+          android:layout_height="?attr/actionBarSize"
+          android:theme="@style/ToolbarStyle"
+          app:popupTheme="@style/ThemeOverlay.AppCompat"
+          app:subtitleTextAppearance="@style/ToolbarSubtitleText"
+          app:titleTextAppearance="@style/ToolbarTitleText" />
+
+      <com.quran.labs.androidquran.view.SlidingTabLayout
+          android:id="@+id/indicator"
+          style="@style/ToolBarArea"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <com.quran.labs.androidquran.view.QuranViewPager
+        android:id="@+id/index_pager"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
+        android:layout_height="match_parent" />
   </LinearLayout>
 
-  <com.quran.labs.androidquran.view.QuranViewPager
-      android:id="@+id/index_pager"
+  <androidx.compose.ui.platform.ComposeView
+      android:id="@+id/home_coachmark_overlay"
       android:layout_width="match_parent"
-      android:layout_height="match_parent" />
-</LinearLayout>
+      android:layout_height="wrap_content"
+      android:layout_gravity="top"
+      android:elevation="8dp" />
+</FrameLayout>

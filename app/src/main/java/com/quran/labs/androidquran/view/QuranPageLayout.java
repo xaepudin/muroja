@@ -73,6 +73,7 @@ public abstract class QuranPageLayout extends QuranPageWrapperLayout
   private View innerView;
   private int viewPaddingSmall;
   private int viewPaddingLarge;
+  private int cachedBorderWidthPx;
 
   public QuranPageLayout(Context context) {
     super(context);
@@ -87,6 +88,8 @@ public abstract class QuranPageLayout extends QuranPageWrapperLayout
     innerView = generateContentView(context, isLandscape);
     viewPaddingSmall = resources.getDimensionPixelSize(R.dimen.page_margin_small);
     viewPaddingLarge = resources.getDimensionPixelSize(R.dimen.page_margin_large);
+    cachedBorderWidthPx = (int) TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, 13f, resources.getDisplayMetrics());
 
     LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
     if (isLandscape && shouldWrapWithScrollView()) {
@@ -152,9 +155,7 @@ public abstract class QuranPageLayout extends QuranPageWrapperLayout
       return lineDrawable.getIntrinsicWidth();
 
     // enlarge the book side indicator to a sensible device-independent width
-    return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
-        13f,
-        getResources().getDisplayMetrics());
+    return cachedBorderWidthPx;
   }
 
   @Override

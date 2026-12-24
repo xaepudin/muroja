@@ -76,8 +76,10 @@
         android:textSize="11.5sp"
         tools:text="Makki - 286 Verses" />
 
-    <com.quran.labs.androidquran.view.TagsViewGroup
-        android:id="@+id/tags"
+    <ViewStub
+        android:id="@+id/tags_stub"
+        android:inflatedId="@+id/tags"
+        android:layout="@layout/index_sura_row_tags"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="start"

@@ -7,8 +7,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.PopupMenu
 import android.widget.TextView
+import androidx.appcompat.widget.PopupMenu
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.quran.data.core.QuranInfo
@@ -31,6 +31,7 @@ class CollectionEntriesAdapter(
 
   private val items = ArrayList<AyahCollectionEntry>()
   private var arabicPreviews: Map<Long, String> = emptyMap()
+  private var cachedMeQuranTypeface: android.graphics.Typeface? = null
 
   fun updateArabicPreviews(previews: Map<Long, String>) {
     arabicPreviews = previews
@@ -83,84 +84,29 @@ class CollectionEntriesAdapter(
 
   override fun getItemId(position: Int): Long = items[position].id
 
+  @SuppressLint("ClickableViewAccessibility")
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
     val view = LayoutInflater.from(parent.context)
       .inflate(R.layout.item_collection_entry, parent, false)
-    return ViewHolder(view)
-  }
-
-  override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
-    if (payloads.isNotEmpty()) {
-      if (payloads.contains(PAYLOAD_POSITION)) {
-        holder.number.text = QuranUtils.getLocalizedNumber(position + 1)
-      }
-      if (payloads.contains(PAYLOAD_REORDER_MODE)) {
-        bindReorderControls(holder)
-      }
-      return
-    }
-    onBindViewHolder(holder, position)
-  }
-
-  private fun bindReorderControls(holder: ViewHolder) {
-    holder.dragHandle.visibility = if (reorderMode) View.VISIBLE else View.GONE
-    holder.options.visibility = if (reorderMode) View.GONE else View.VISIBLE
-  }
-
-  @SuppressLint("ClickableViewAccessibility")
-  override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-    val entry = items[position]
-    val context = holder.itemView.context
-    holder.number.text = QuranUtils.getLocalizedNumber(position + 1)
-    holder.name.text = entry.name
-    holder.range.text = collectionRangeLabel(
-      context,
-      quranDisplayData,
-      entry.start,
-      entry.end
-    )
-    val previewText = arabicPreviews[entry.id]
-    if (!previewText.isNullOrBlank()) {
-      holder.arabicPreview.visibility = View.VISIBLE
-      holder.arabicPreview.typeface = com.quran.labs.androidquran.ui.util.TypefaceManager.getMeQuranTypeface(context)
-      holder.arabicPreview.text = previewText
-    } else {
-      holder.arabicPreview.visibility = View.GONE
-      holder.arabicPreview.text = null
-    }
-    if (entry.note.isNotBlank()) {
-      holder.note.visibility = View.VISIBLE
-      holder.note.text = entry.note
-    } else {
-      holder.note.visibility = View.GONE
-      holder.note.text = null
-    }
-    val ayahCount = CollectionDialogs.countAyahsInRange(
-      quranInfo,
-      entry.startSura,
-      entry.startAyah,
-      entry.endSura,
-      entry.endAyah
-    )
-    val baseCount = context.resources.getQuantityString(
-      R.plurals.collection_ayah_count,
-      ayahCount,
-      ayahCount
-    )
-    holder.ayahCount.text = baseCount
-
-    bindReorderControls(holder)
+    val holder = ViewHolder(view)
     holder.dragHandle.setOnTouchListener { _, event ->
       if (reorderMode && event.actionMasked == MotionEvent.ACTION_DOWN) {
         onStartDrag(holder)
       }
       false
     }
-
     holder.itemView.setOnClickListener {
-      if (!reorderMode) onClick(entry)
+      if (!reorderMode) {
+        val pos = holder.bindingAdapterPosition
+        if (pos != RecyclerView.NO_POSITION) {
+          onClick(items[pos])
+        }
+      }
     }
     holder.options.setOnClickListener { anchor ->
+      val pos = holder.bindingAdapterPosition
+      if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
+      val entry = items[pos]
       PopupMenu(anchor.context, anchor).apply {
         inflate(R.menu.collection_entry_menu)
         setOnMenuItemClickListener { item ->
@@ -196,6 +142,74 @@ class CollectionEntriesAdapter(
         show()
       }
     }
+    return holder
+  }
+
+  override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
+    if (payloads.isNotEmpty()) {
+      if (payloads.contains(PAYLOAD_POSITION)) {
+        holder.number.text = QuranUtils.getLocalizedNumber(position + 1)
+      }
+      if (payloads.contains(PAYLOAD_REORDER_MODE)) {
+        bindReorderControls(holder)
+      }
+      return
+    }
+    onBindViewHolder(holder, position)
+  }
+
+  private fun bindReorderControls(holder: ViewHolder) {
+    holder.dragHandle.visibility = if (reorderMode) View.VISIBLE else View.GONE
+    holder.options.visibility = if (reorderMode) View.GONE else View.VISIBLE
+  }
+
+  override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+    val entry = items[position]
+    val context = holder.itemView.context
+    holder.number.text = QuranUtils.getLocalizedNumber(position + 1)
+    holder.name.text = entry.name
+    holder.range.text = collectionRangeLabel(
+      context,
+      quranDisplayData,
+      entry.start,
+      entry.end
+    )
+    val previewText = arabicPreviews[entry.id]
+    if (!previewText.isNullOrBlank()) {
+      holder.arabicPreview.visibility = View.VISIBLE
+      val tf = cachedMeQuranTypeface ?: com.quran.labs.androidquran.ui.util.TypefaceManager
+        .getMeQuranTypeface(context)
+        .also { cachedMeQuranTypeface = it }
+      if (holder.arabicPreview.typeface !== tf) {
+        holder.arabicPreview.typeface = tf
+      }
+      holder.arabicPreview.text = previewText
+    } else {
+      holder.arabicPreview.visibility = View.GONE
+      holder.arabicPreview.text = null
+    }
+    if (entry.note.isNotBlank()) {
+      holder.note.visibility = View.VISIBLE
+      holder.note.text = entry.note
+    } else {
+      holder.note.visibility = View.GONE
+      holder.note.text = null
+    }
+    val ayahCount = CollectionDialogs.countAyahsInRange(
+      quranInfo,
+      entry.startSura,
+      entry.startAyah,
+      entry.endSura,
+      entry.endAyah
+    )
+    val baseCount = context.resources.getQuantityString(
+      R.plurals.collection_ayah_count,
+      ayahCount,
+      ayahCount
+    )
+    holder.ayahCount.text = baseCount
+
+    bindReorderControls(holder)
   }
 
   override fun getItemCount(): Int = items.size

@@ -24,11 +24,43 @@ import java.io.File;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public class QuranUtils {
 
-  private static NumberFormat numberFormat;
-  private static Locale lastLocale;
+  private static final int LOCALIZED_NUMBER_CACHE_MAX = 700;
+
+  private static final class LocalizedNumberCache {
+    final Locale locale;
+    final NumberFormat numberFormat;
+    final AtomicReferenceArray<String> smallNumbers =
+        new AtomicReferenceArray<>(LOCALIZED_NUMBER_CACHE_MAX + 1);
+
+    LocalizedNumberCache(Locale locale) {
+      this.locale = locale;
+      this.numberFormat = DecimalFormat.getIntegerInstance(locale);
+    }
+
+    String format(int number) {
+      if (number >= 0 && number <= LOCALIZED_NUMBER_CACHE_MAX) {
+        String cached = smallNumbers.get(number);
+        if (cached != null) {
+          return cached;
+        }
+        String formatted;
+        synchronized (numberFormat) {
+          formatted = numberFormat.format(number);
+        }
+        smallNumbers.lazySet(number, formatted);
+        return formatted;
+      }
+      synchronized (numberFormat) {
+        return numberFormat.format(number);
+      }
+    }
+  }
+
+  private static volatile LocalizedNumberCache localizedNumberCache;
 
   /**
    * Returns a boolean indicating if this string contains Arabic
@@ -102,13 +134,12 @@ public class QuranUtils {
 
   public static String getLocalizedNumber(int number) {
     final Locale locale = getCurrentLocale();
-    boolean change = numberFormat == null || !locale.equals(lastLocale);
-
-    if (change) {
-      numberFormat = DecimalFormat.getIntegerInstance(locale);
-      lastLocale = locale;
+    LocalizedNumberCache cache = localizedNumberCache;
+    if (cache == null || !locale.equals(cache.locale)) {
+      cache = new LocalizedNumberCache(locale);
+      localizedNumberCache = cache;
     }
-    return numberFormat.format(number);
+    return cache.format(number);
   }
 
   public static boolean isDualPages(Context context, QuranScreenInfo qsi, boolean isValidFoldableDeviceAndOpen) {

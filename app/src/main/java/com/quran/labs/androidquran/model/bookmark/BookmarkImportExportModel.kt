@@ -1,7 +1,11 @@
 package com.quran.labs.androidquran.model.bookmark
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.quran.data.dao.BookmarksDao
 import com.quran.data.dao.ReadingBookmarksDao
@@ -43,6 +47,9 @@ import okio.buffer
 import okio.sink
 import java.io.File
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class BookmarkImportExportModel @Inject internal constructor(
   @param:ApplicationContext private val appContext: Context,
@@ -61,9 +68,85 @@ class BookmarkImportExportModel @Inject internal constructor(
 ) {
   fun readBookmarks(source: BufferedSource): Single<BookmarkData> {
     return Single.defer {
-      Single.just(jsonModel.fromJson(source))
+      source.use { buffered ->
+        Single.just(jsonModel.fromJson(buffered))
+      }
     }
       .subscribeOn(Schedulers.io())
+  }
+
+  fun defaultExportFileName(isCsv: Boolean = false): String {
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+    return if (isCsv) "muroja_backup_$stamp.csv" else "muroja_backup_$stamp.json"
+  }
+
+  fun exportBookmarksToDownloadsObservable(isCsv: Boolean = false): Single<String> {
+    return bookmarkDataWithRecentsObservable()
+      .flatMap { bookmarkData: BookmarkData ->
+        Single.fromCallable {
+          exportBookmarksToDownloads(bookmarkData, isCsv)
+        }
+      }
+      .subscribeOn(Schedulers.io())
+  }
+
+  fun exportBookmarksToUriObservable(targetUri: Uri, isCsv: Boolean = false): Single<Uri> {
+    return bookmarkDataWithRecentsObservable()
+      .flatMap { bookmarkData: BookmarkData ->
+        Single.fromCallable {
+          writeBookmarksToUri(targetUri, bookmarkData, isCsv)
+          targetUri
+        }
+      }
+      .subscribeOn(Schedulers.io())
+  }
+
+  @Throws(IOException::class)
+  private fun exportBookmarksToDownloads(data: BookmarkData, isCsv: Boolean): String {
+    val fileName = defaultExportFileName(isCsv)
+    val mimeType = if (isCsv) "text/csv" else "application/json"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val resolver = appContext.contentResolver
+      val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+        put(MediaStore.Downloads.MIME_TYPE, mimeType)
+        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        put(MediaStore.Downloads.IS_PENDING, 1)
+      }
+      val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: throw IOException("Unable to create file in Downloads.")
+      try {
+        writeBookmarksToUri(uri, data, isCsv)
+        val completed = ContentValues().apply {
+          put(MediaStore.Downloads.IS_PENDING, 0)
+        }
+        resolver.update(uri, completed, null, null)
+        return fileName
+      } catch (e: Throwable) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw e
+      }
+    } else {
+      @Suppress("DEPRECATION")
+      val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+      if (!downloadsDir.exists()) {
+        downloadsDir.mkdirs()
+      }
+      val file = File(downloadsDir, fileName)
+      file.sink().buffer().use { sink ->
+        if (isCsv) jsonModel.toCSV(sink, data) else jsonModel.toJson(sink, data)
+      }
+      return fileName
+    }
+  }
+
+  @Throws(IOException::class)
+  private fun writeBookmarksToUri(uri: Uri, data: BookmarkData, isCsv: Boolean) {
+    val stream = appContext.contentResolver.openOutputStream(uri)
+      ?: throw IOException("Unable to open output stream for $uri")
+    stream.sink().buffer().use { sink ->
+      if (isCsv) jsonModel.toCSV(sink, data) else jsonModel.toJson(sink, data)
+    }
   }
 
   fun exportBookmarksObservable(): Single<Uri> {

@@ -41,6 +41,20 @@
 
   <include layout="@layout/hafiz_mini_bar" />
 
+  <androidx.compose.ui.platform.ComposeView
+      android:id="@+id/reader_top_coachmark_overlay"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_gravity="top"
+      android:elevation="8dp" />
+
+  <androidx.compose.ui.platform.ComposeView
+      android:id="@+id/reader_coachmark_overlay"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_gravity="bottom"
+      android:elevation="8dp" />
+
   <LinearLayout
       android:id="@+id/hafiz_quick_rate_bar"
       android:layout_width="wrap_content"
